@@ -20,3 +20,19 @@ if not DATABASE_URL:
         "DATABASE_URL is not configured. "
         "Please check backend/.env"
     )
+
+
+# Allowed browser origins for state-changing requests
+raw_origins = os.getenv("ALLOWED_ORIGINS", "")
+
+ALLOWED_ORIGINS = frozenset(
+    origin.strip().rstrip("/")
+    for origin in raw_origins.split(",")
+    if origin.strip()
+)
+
+if not ALLOWED_ORIGINS:
+    raise RuntimeError(
+        "ALLOWED_ORIGINS is not configured. "
+        "Please check backend/.env"
+    )

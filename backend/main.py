@@ -1,7 +1,24 @@
 from fastapi import FastAPI
+from app.core.origin import OriginGuardMiddleware
+from app.routers.auth import router as auth_router
+from app.routers.users import router as users_router
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import ALLOWED_ORIGINS
+
 
 app = FastAPI()
 
+app.add_middleware(OriginGuardMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=sorted(ALLOWED_ORIGINS),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+    allow_headers=["Content-Type"],
+)
+app.include_router(auth_router)
+app.include_router(users_router)
 
 @app.get("/")
 async def root():

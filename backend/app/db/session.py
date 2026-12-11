@@ -1,6 +1,6 @@
 
 from collections.abc import AsyncGenerator
-
+import app.models
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
