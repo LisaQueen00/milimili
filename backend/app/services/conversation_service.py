@@ -1,6 +1,6 @@
 import uuid
-
-from sqlalchemy import select
+from datetime import datetime, timezone
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -159,3 +159,346 @@ async def get_or_create_direct_conversation(
         )
 
     return conversation
+
+
+async def create_group_conversation(
+    db: AsyncSession,
+    creator_id: uuid.UUID,
+    name: str,
+) -> Conversation:
+    group_name = name.strip()
+
+    if not group_name or len(group_name) > 128:
+        raise ValueError(
+            "Group name must contain 1 to 128 characters"
+        )
+
+    creator = await db.scalar(
+        select(User)
+        .where(
+            User.id == creator_id,
+            User.status == "active",
+        )
+        .with_for_update(key_share=True)
+    )
+
+    if creator is None:
+        raise ConversationUserUnavailableError(
+            "Group creator is unavailable"
+        )
+
+    conversation = Conversation(
+        type="group",
+        name=group_name,
+        created_by=creator_id,
+    )
+
+    db.add(conversation)
+    await db.flush()
+
+    db.add(
+        ConversationMember(
+            conversation_id=conversation.id,
+            user_id=creator_id,
+        )
+    )
+
+    await db.flush()
+
+    return conversation
+
+
+
+
+
+
+class GroupNotAvailableError(Exception):
+    pass
+
+
+class GroupPermissionDeniedError(Exception):
+    pass
+
+
+async def add_group_member(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+) -> ConversationMember:
+    # 1. Lock and validate the group
+    group = await db.scalar(
+        select(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.type == "group",
+            Conversation.status == "active",
+        )
+        .with_for_update()
+    )
+
+    if group is None:
+        raise GroupNotAvailableError(
+            "Group is unavailable"
+        )
+
+    # 2. Verify actor is an active group member
+    actor = await db.scalar(
+        select(User)
+        .join(
+            ConversationMember,
+            ConversationMember.user_id == User.id,
+        )
+        .where(
+            ConversationMember.conversation_id == conversation_id,
+            User.id == actor_id,
+            User.status == "active",
+        )
+    )
+
+    if actor is None:
+        raise GroupPermissionDeniedError(
+            "Actor is not an active group member"
+        )
+
+    # 3. Validate target user
+    target = await db.scalar(
+        select(User)
+        .where(
+            User.id == target_user_id,
+            User.status == "active",
+        )
+        .with_for_update(key_share=True)
+    )
+
+    if target is None:
+        raise ConversationUserUnavailableError(
+            "Target user is unavailable"
+        )
+
+    # 4. Reuse existing membership
+    membership = await db.get(
+        ConversationMember,
+        (conversation_id, target_user_id),
+    )
+
+    if membership is not None:
+        return membership
+
+    # 5. Create membership
+    membership = ConversationMember(
+        conversation_id=conversation_id,
+        user_id=target_user_id,
+    )
+
+    db.add(membership)
+    await db.flush()
+
+    return membership
+
+
+
+async def join_group_by_link(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> ConversationMember:
+    # 1. Lock and validate the group
+    group = await db.scalar(
+        select(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.type == "group",
+            Conversation.status == "active",
+        )
+        .with_for_update()
+    )
+
+    if group is None:
+        raise GroupNotAvailableError(
+            "Group is unavailable"
+        )
+
+    # 2. Validate the joining user
+    user = await db.scalar(
+        select(User)
+        .where(
+            User.id == user_id,
+            User.status == "active",
+        )
+        .with_for_update(key_share=True)
+    )
+
+    if user is None:
+        raise ConversationUserUnavailableError(
+            "Joining user is unavailable"
+        )
+
+    # 3. Reuse an existing membership
+    membership = await db.get(
+        ConversationMember,
+        (conversation_id, user_id),
+    )
+
+    if membership is not None:
+        return membership
+
+    # 4. Join the group
+    membership = ConversationMember(
+        conversation_id=conversation_id,
+        user_id=user_id,
+    )
+
+    db.add(membership)
+    await db.flush()
+
+    return membership
+
+
+
+class GroupCreatorCannotLeaveError(Exception):
+    pass
+
+
+async def leave_group(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> None:
+    # 1. Lock and validate the group
+    group = await db.scalar(
+        select(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.type == "group",
+            Conversation.status == "active",
+        )
+        .with_for_update()
+    )
+
+    if group is None:
+        raise GroupNotAvailableError(
+            "Group is unavailable"
+        )
+
+    # 2. The group creator cannot leave
+    if group.created_by == user_id:
+        raise GroupCreatorCannotLeaveError(
+            "Group creator cannot leave the group"
+        )
+
+    # 3. Verify current membership
+    membership = await db.get(
+        ConversationMember,
+        (conversation_id, user_id),
+    )
+
+    if membership is None:
+        raise GroupPermissionDeniedError(
+            "User is not a group member"
+        )
+
+    # 4. Physically remove membership
+    await db.delete(membership)
+    await db.flush()
+
+    
+async def remove_group_member(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+) -> None:
+    # 1. Lock and validate the group
+    group = await db.scalar(
+        select(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.type == "group",
+            Conversation.status == "active",
+        )
+        .with_for_update()
+    )
+
+    if group is None:
+        raise GroupNotAvailableError(
+            "Group is unavailable"
+        )
+
+    # 2. Only the creator can remove members
+    if group.created_by != actor_id:
+        raise GroupPermissionDeniedError(
+            "Only the group creator can remove members"
+        )
+
+    # 3. The creator cannot be removed
+    if target_user_id == group.created_by:
+        raise GroupPermissionDeniedError(
+            "Group creator cannot be removed"
+        )
+
+    # 4. Verify the target is a group member
+    membership = await db.get(
+        ConversationMember,
+        (conversation_id, target_user_id),
+    )
+
+    if membership is None:
+        raise GroupPermissionDeniedError(
+            "Target user is not a group member"
+        )
+
+    # 5. Physically remove the membership
+    await db.delete(membership)
+    await db.flush()
+
+
+async def dissolve_group(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    actor_id: uuid.UUID,
+) -> Conversation:
+    # 1. Lock and validate the group
+    group = await db.scalar(
+        select(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.type == "group",
+            Conversation.status == "active",
+        )
+        .with_for_update()
+    )
+
+    if group is None:
+        raise GroupNotAvailableError(
+            "Group is unavailable"
+        )
+
+    # 2. Only the creator may dissolve the group
+    if group.created_by != actor_id:
+        raise GroupPermissionDeniedError(
+            "Only the group creator can dissolve the group"
+        )
+
+    # 3. Ensure the creator's account is active
+    actor = await db.scalar(
+        select(User)
+        .where(
+            User.id == actor_id,
+            User.status == "active",
+        )
+        .with_for_update(key_share=True)
+    )
+
+    if actor is None:
+        raise GroupPermissionDeniedError(
+            "Group creator is unavailable"
+        )
+
+    # 4. Soft-delete the group
+    group.status = "dissolved"
+    group.dissolved_at = datetime.now(timezone.utc)
+
+    await db.flush()
+
+    return group
