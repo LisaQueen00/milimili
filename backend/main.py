@@ -5,6 +5,9 @@ from app.routers.users import router as users_router
 from app.routers.conversations import router as conversations_router
 from fastapi.middleware.cors import CORSMiddleware
 
+import socketio
+from app.realtime.server import sio
+
 from app.core.config import ALLOWED_ORIGINS
 
 
@@ -26,3 +29,8 @@ app.include_router(conversations_router)
 @app.get("/")
 async def root():
     return {"message": "Hello from milimili!"}
+
+socket_app = socketio.ASGIApp(
+    sio,
+    other_asgi_app=app,
+)

@@ -571,3 +571,29 @@ async def get_accessible_conversation(
         )
 
     return conversation
+
+
+async def get_conversation_recipient_ids(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    sender_id: uuid.UUID,
+) -> list[uuid.UUID]:
+    await get_accessible_conversation(
+        db,
+        conversation_id,
+        sender_id,
+    )
+
+    result = await db.scalars(
+        select(ConversationMember.user_id)
+        .join(
+            User,
+            User.id == ConversationMember.user_id,
+        )
+        .where(
+            ConversationMember.conversation_id == conversation_id,
+            User.status == "active",
+        )
+    )
+
+    return list(result.all())
