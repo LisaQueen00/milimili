@@ -160,6 +160,31 @@ async def main():
 
                 print("[PASS] Group memberships verified")
 
+                # Disabled group member cannot invite others
+                alice.status = "disabled"
+                await db.flush()
+
+                await expect_error(
+                    GroupPermissionDeniedError,
+                    lambda: add_group_member(
+                        db,
+                        group.id,
+                        alice.id,
+                        outsider.id,
+                    ),
+                )
+
+                assert await db.get(
+                    ConversationMember,
+                    (group.id, outsider.id),
+                ) is None
+
+                print("[PASS] Disabled inviter rejected")
+
+                # Restore Alice's status
+                alice.status = "active"
+                await db.flush()
+
                 # T07: Dissolved group rejects additions
                 group.status = "dissolved"
 

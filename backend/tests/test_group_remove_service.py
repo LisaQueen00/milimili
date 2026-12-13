@@ -161,6 +161,31 @@ async def main():
 
                 print("[PASS] Disabled member removed")
 
+                # Verify a disabled creator cannot remove members
+                creator.status = "disabled"
+                await db.flush()
+
+                await expect_error(
+                    GroupPermissionDeniedError,
+                    lambda: remove_group_member(
+                        db,
+                        group.id,
+                        creator.id,
+                        bob.id,
+                    ),
+                )
+
+                assert await db.get(
+                    ConversationMember,
+                    (group.id, bob.id),
+                ) is not None
+
+                print("[PASS] Disabled creator removal rejected")
+
+                # Restore creator status for subsequent tests
+                creator.status = "active"
+                await db.flush()
+
                 # T08: Dissolved group rejects removals
                 group.status = "dissolved"
                 group.dissolved_at = datetime.now(timezone.utc)

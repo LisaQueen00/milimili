@@ -119,6 +119,30 @@ async def main():
 
                 print("[PASS] Nonmember cannot leave")
 
+                # Disabled member cannot leave
+                alice.status = "disabled"
+                await db.flush()
+
+                await expect_error(
+                    GroupPermissionDeniedError,
+                    lambda: leave_group(
+                        db,
+                        group.id,
+                        alice.id,
+                    ),
+                )
+
+                assert await db.get(
+                    ConversationMember,
+                    (group.id, alice.id),
+                ) is not None
+
+                print("[PASS] Disabled member cannot leave")
+
+                # Restore status for subsequent tests
+                alice.status = "active"
+                await db.flush()
+
                 # T06: Dissolved group rejects leaving
                 group.status = "dissolved"
                 group.dissolved_at = datetime.now(timezone.utc)

@@ -242,7 +242,7 @@ async def add_group_member(
             "Group is unavailable"
         )
 
-    # 2. Verify actor is an active group member
+    # 2. Verify and lock the active group member
     actor = await db.scalar(
         select(User)
         .join(
@@ -253,6 +253,10 @@ async def add_group_member(
             ConversationMember.conversation_id == conversation_id,
             User.id == actor_id,
             User.status == "active",
+        )
+        .with_for_update(
+            of=User,
+            key_share=True,
         )
     )
 
@@ -387,7 +391,22 @@ async def leave_group(
             "Group creator cannot leave the group"
         )
 
-    # 3. Verify current membership
+    # 3. Verify the leaving user is active
+    user = await db.scalar(
+        select(User)
+        .where(
+            User.id == user_id,
+            User.status == "active",
+        )
+        .with_for_update(key_share=True)
+    )
+
+    if user is None:
+        raise GroupPermissionDeniedError(
+            "Leaving user is unavailable"
+        )
+
+    # 4. Verify current membership
     membership = await db.get(
         ConversationMember,
         (conversation_id, user_id),
@@ -398,7 +417,7 @@ async def leave_group(
             "User is not a group member"
         )
 
-    # 4. Physically remove membership
+    # 5. Physically remove membership
     await db.delete(membership)
     await db.flush()
 
@@ -431,13 +450,28 @@ async def remove_group_member(
             "Only the group creator can remove members"
         )
 
-    # 3. The creator cannot be removed
+    # 3. Verify the creator is still active
+    actor = await db.scalar(
+        select(User)
+        .where(
+            User.id == actor_id,
+            User.status == "active",
+        )
+        .with_for_update(key_share=True)
+    )
+
+    if actor is None:
+        raise GroupPermissionDeniedError(
+        "Group creator is unavailable"
+        )
+
+    # 4. The creator cannot be removed
     if target_user_id == group.created_by:
         raise GroupPermissionDeniedError(
             "Group creator cannot be removed"
         )
 
-    # 4. Verify the target is a group member
+    # 5. Verify the target is a group member
     membership = await db.get(
         ConversationMember,
         (conversation_id, target_user_id),
@@ -448,7 +482,7 @@ async def remove_group_member(
             "Target user is not a group member"
         )
 
-    # 5. Physically remove the membership
+    # 6. Physically remove the membership
     await db.delete(membership)
     await db.flush()
 
@@ -502,3 +536,38 @@ async def dissolve_group(
     await db.flush()
 
     return group
+
+
+class ConversationAccessDeniedError(Exception):
+    pass
+
+
+async def get_accessible_conversation(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> Conversation:
+    conversation = await db.scalar(
+        select(Conversation)
+        .join(
+            ConversationMember,
+            ConversationMember.conversation_id == Conversation.id,
+        )
+        .join(
+            User,
+            User.id == ConversationMember.user_id,
+        )
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.status == "active",
+            ConversationMember.user_id == user_id,
+            User.status == "active",
+        )
+    )
+
+    if conversation is None:
+        raise ConversationAccessDeniedError(
+            "Conversation is unavailable or access is denied"
+        )
+
+    return conversation
