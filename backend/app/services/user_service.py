@@ -205,3 +205,19 @@ async def assign_user_role(
     await db.flush()
 
     return user
+
+
+async def list_contactable_users(
+    db: AsyncSession,
+    current_user_id: uuid.UUID,
+) -> list[User]:
+    result = await db.scalars(
+        select(User)
+        .where(
+            User.status == "active",
+            User.id != current_user_id,
+        )
+        .order_by(User.username)
+    )
+
+    return list(result.all())
