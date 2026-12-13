@@ -402,7 +402,7 @@ async def leave_group(
     await db.delete(membership)
     await db.flush()
 
-    
+
 async def remove_group_member(
     db: AsyncSession,
     conversation_id: uuid.UUID,
