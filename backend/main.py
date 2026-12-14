@@ -10,8 +10,29 @@ from app.realtime.server import sio
 
 from app.core.config import ALLOWED_ORIGINS
 
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
-app = FastAPI()
+from app.messaging.runtime import cleanup_loop
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cleanup_task = asyncio.create_task(
+        cleanup_loop()
+    )
+
+    try:
+        yield
+
+    finally:
+        cleanup_task.cancel()
+
+        with suppress(asyncio.CancelledError):
+            await cleanup_task
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(OriginGuardMiddleware)
 app.add_middleware(

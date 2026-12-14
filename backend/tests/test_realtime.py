@@ -3,7 +3,7 @@ from getpass import getpass
 
 import aiohttp
 import socketio
-
+from uuid import uuid4
 
 BASE_URL = "http://127.0.0.1:8000"
 ORIGIN = "http://localhost:5173"
@@ -38,6 +38,23 @@ async def main():
         async def receive_event(data):
             print(f"\n[Received] {data}")
 
+            if data["sender_id"] == str(user["id"]):
+                return
+
+            result = await client.call(
+                "message:ack",
+                {
+                    "message_id": data["id"],
+                },
+                timeout=5,
+            )
+
+            print(f"\n[Receipt ACK] {result}")
+
+        @client.on("message:delivered")
+        async def receive_delivery_status(data):
+            print(f"\n[Delivered] {data}")
+
         try:
             await client.connect(
                 BASE_URL,
@@ -64,6 +81,8 @@ async def main():
                 "\nConversation ID: ",
             )
 
+            last_payload = None
+
             while client.connected:
                 content = await asyncio.to_thread(
                     input,
@@ -73,12 +92,35 @@ async def main():
                 if content == "/exit":
                     break
 
-                result = await client.call(
-                    "conversation:send",
-                    {
+                if content == "/retry":
+                    if last_payload is None:
+                        print("No message to retry")
+                        continue
+
+                    payload = last_payload
+
+                elif content == "/conflict":
+                    if last_payload is None:
+                        print("No message to retry")
+                        continue
+
+                    payload = {
+                        **last_payload,
+                        "content": last_payload["content"] + "!",
+                    }
+
+                else:
+                    payload = {
+                        "client_message_id": str(uuid4()),
                         "conversation_id": conversation_id,
                         "content": content,
-                    },
+                    }
+
+                    last_payload = payload
+
+                result = await client.call(
+                    "conversation:send",
+                    payload,
                     timeout=5,
                 )
 
