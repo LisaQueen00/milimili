@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_authenticated_user
 from app.db.session import get_db
+from app.realtime.conversations import notify_conversation_updated
 from app.models.user import User
 from app.services.user_service import list_contactable_users
 from app.services.conversation_service import (
@@ -60,7 +61,10 @@ async def create_direct_conversation_endpoint(
             target_user_id=data.target_user_id,
         )
 
+        updated_id = conversation.id
+        affected_users = {current_user.id, data.target_user_id}
         await db.commit()
+        await notify_conversation_updated(updated_id, affected_users)
 
     except SelfConversationError:
         raise HTTPException(
@@ -100,7 +104,10 @@ async def create_group_conversation_endpoint(
         name=data.name,
     )
 
+    updated_id = conversation.id
+    affected_users = {current_user.id}
     await db.commit()
+    await notify_conversation_updated(updated_id, affected_users)
 
     return ConversationResponse(
         id=conversation.id,
@@ -119,6 +126,19 @@ from app.services.conversation_service import (
     remove_group_member,
     dissolve_group,
 )
+
+
+async def collect_member_ids(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+) -> set[uuid.UUID]:
+    result = await db.scalars(
+        select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == conversation_id,
+        )
+    )
+
+    return set(result.all())
 
 
 class AddGroupMemberRequest(BaseModel):
@@ -142,7 +162,9 @@ async def add_group_member_endpoint(
             current_user.id,
             data.target_user_id,
         )
+        affected_users = await collect_member_ids(db, conversation_id)
         await db.commit()
+        await notify_conversation_updated(conversation_id, affected_users)
     except GroupNotAvailableError:
         raise HTTPException(404, "Group not found or unavailable")
     except GroupPermissionDeniedError:
@@ -160,7 +182,9 @@ async def join_group_endpoint(
 ):
     try:
         await join_group_by_link(db, conversation_id, current_user.id)
+        affected_users = await collect_member_ids(db, conversation_id)
         await db.commit()
+        await notify_conversation_updated(conversation_id, affected_users)
     except GroupNotAvailableError:
         raise HTTPException(404, "Group not found or unavailable")
     except GroupPermissionDeniedError:
@@ -178,7 +202,10 @@ async def leave_group_endpoint(
 ):
     try:
         await leave_group(db, conversation_id, current_user.id)
+        affected_users = await collect_member_ids(db, conversation_id)
+        affected_users.add(current_user.id)
         await db.commit()
+        await notify_conversation_updated(conversation_id, affected_users)
     except GroupNotAvailableError:
         raise HTTPException(404, "Group not found or unavailable")
     except (GroupPermissionDeniedError, GroupCreatorCannotLeaveError):
@@ -202,7 +229,10 @@ async def remove_group_member_endpoint(
             current_user.id,
             target_user_id,
         )
+        affected_users = await collect_member_ids(db, conversation_id)
+        affected_users.add(target_user_id)
         await db.commit()
+        await notify_conversation_updated(conversation_id, affected_users)
     except GroupNotAvailableError:
         raise HTTPException(404, "Group not found or unavailable")
     except GroupPermissionDeniedError:
@@ -224,7 +254,9 @@ async def dissolve_group_endpoint(
             conversation_id,
             current_user.id,
         )
+        affected_users = await collect_member_ids(db, conversation_id)
         await db.commit()
+        await notify_conversation_updated(conversation_id, affected_users)
     except GroupNotAvailableError:
         raise HTTPException(404, "Group not found or unavailable")
     except GroupPermissionDeniedError:

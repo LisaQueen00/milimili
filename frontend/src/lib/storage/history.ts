@@ -1,0 +1,108 @@
+import type { MilimiliDatabase } from './database'
+import { loadUnread } from './unread'
+import { savePreference } from './preferences'
+import { clearUnread } from '../../features/messaging/unread'
+
+export async function clearConversationHistory(
+  db: MilimiliDatabase,
+  conversationId: string,
+): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.messages,
+      db.outgoing,
+      db.deliveries,
+      db.preferences,
+    ],
+    async () => {
+      await db.messages
+        .where('conversation_id')
+        .equals(conversationId)
+        .delete()
+
+      await db.outgoing
+        .where('payload.conversation_id')
+        .equals(conversationId)
+        .delete()
+
+      await db.deliveries
+        .where('conversation_id')
+        .equals(conversationId)
+        .delete()
+
+      const unread = await loadUnread(db)
+
+      await savePreference(
+        db,
+        'unread',
+        clearUnread(unread, conversationId),
+      )
+    },
+  )
+}
+
+export interface LocalHistoryStats {
+  messageCount: number
+  conversationCount: number
+  outgoingCount: number
+  pendingCount: number
+  deliveryCount: number
+  estimatedBytes: number
+}
+
+export async function getLocalHistoryStats(
+  db: MilimiliDatabase,
+): Promise<LocalHistoryStats> {
+  return db.transaction(
+    'r',
+    [db.messages, db.outgoing, db.deliveries],
+    async () => {
+      const messages = await db.messages.toArray()
+      const outgoing = await db.outgoing.toArray()
+      const deliveries = await db.deliveries.toArray()
+
+      const conversationIds = new Set([
+        ...messages.map((message) => message.conversation_id),
+        ...outgoing.map((message) => message.payload.conversation_id),
+      ])
+
+      const estimatedBytes = new TextEncoder().encode(
+        JSON.stringify({ messages, outgoing, deliveries }),
+      ).byteLength
+
+      return {
+        messageCount: messages.length,
+        conversationCount: conversationIds.size,
+        outgoingCount: outgoing.length,
+        pendingCount: outgoing.filter(
+          (message) =>
+            message.status === 'sending' ||
+            message.status === 'unknown',
+        ).length,
+        deliveryCount: deliveries.length,
+        estimatedBytes,
+      }
+    },
+  )
+}
+
+export async function clearAllHistory(
+  db: MilimiliDatabase,
+): Promise<void> {
+  await db.transaction(
+    'rw',
+    [
+      db.messages,
+      db.outgoing,
+      db.deliveries,
+      db.preferences,
+    ],
+    async () => {
+      await db.messages.clear()
+      await db.outgoing.clear()
+      await db.deliveries.clear()
+      await savePreference(db, 'unread', {})
+    },
+  )
+}
