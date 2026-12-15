@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.core.dependencies import get_authenticated_session, get_authenticated_user
 from app.models.session import Session
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,7 @@ from app.models.session import Session
 from datetime import datetime, timezone
 
 from app.core.rate_limit import SlidingWindowRateLimiter
+from app.realtime.sessions import disconnect_revoked_session
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -57,6 +58,7 @@ class SessionInfo(BaseModel):
 @router.post("/login", response_model=LoginResponse)
 async def login(
     data: LoginRequest,
+    request: Request,
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
@@ -117,6 +119,7 @@ async def login(
         db=db,
         user_id=locked_user.id,
         client_type="web",
+        user_agent=request.headers.get("user-agent", "")[:512] or None,
     )
     await db.commit()
 
@@ -241,9 +244,17 @@ async def revoke_session(
             detail="Session not found",
         )
 
+    target_user_id = target_session.user_id
+    target_session_id = target_session.id
+
     if target_session.revoked_at is None:
         target_session.revoked_at = datetime.now(timezone.utc)
         await db.commit()
+
+    await disconnect_revoked_session(
+        target_user_id,
+        target_session_id,
+    )
 
     if target_session.id == current_session.id:
         response.delete_cookie(
