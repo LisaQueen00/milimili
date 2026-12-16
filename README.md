@@ -45,6 +45,7 @@ milimili/
 
 - [Server 源码部署指南](docs/server-deployment.md)
 - [macOS 常驻部署指南](docs/deployment-macos.md)
+- [客户端构建指南](docs/client-build.md)
 
 目前已完成 macOS / Apple Silicon 环境的实际部署验收。
 

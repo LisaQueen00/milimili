@@ -1,11 +1,18 @@
 import { io } from 'socket.io-client'
+import { isTauri } from '@tauri-apps/api/core'
+
 import { getServerUrl } from '../config/server'
 import {
   getAuthMode,
   getSessionToken,
 } from '../auth/session'
 
-export const socket = io(getServerUrl(), {
+import { nativeSocket } from './nativeSocket'
+
+const useNativeTransport =
+  isTauri() && getAuthMode() === 'bearer'
+
+const webSocket = io(getServerUrl(), {
   autoConnect: false,
   withCredentials: getAuthMode() === 'cookie',
 
@@ -23,3 +30,27 @@ export const socket = io(getServerUrl(), {
   reconnectionDelay: 1000,
   reconnectionDelayMax: 5000,
 })
+
+export const socket = useNativeTransport
+  ? nativeSocket
+  : webSocket
+
+export async function emitWithAck<T>(
+  event: string,
+  payload: unknown,
+  timeoutMs = 10000,
+): Promise<T> {
+  if (!socket.connected) {
+    throw new Error('Socket is not connected')
+  }
+
+  if (useNativeTransport) {
+    return nativeSocket
+      .timeout(timeoutMs)
+      .emitWithAck<T>(event, payload)
+  }
+
+  return webSocket
+    .timeout(timeoutMs)
+    .emitWithAck(event, payload)
+}

@@ -4,6 +4,10 @@ import { Button, Input } from '../../components/ui'
 import { login, type AuthUser } from '../../lib/api/auth'
 import { ApiError } from '../../lib/api/client'
 import { ServerConfig } from './ServerConfig'
+import {
+  CredentialStorageError,
+} from '../../lib/auth/session'
+
 interface LoginPageProps {
   onSuccess: (user: AuthUser) => void
 }
@@ -30,10 +34,16 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
       onSuccess(user)
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
+      if (err instanceof CredentialStorageError) {
+        setError('无法保存安全凭证，请检查系统凭证存储权限')
+      } else if (err instanceof ApiError && err.status === 401) {
         setError('用户名或密码不正确')
       } else if (err instanceof ApiError && err.status === 429) {
         setError('登录尝试过于频繁，请稍后再试')
+      } else if (err instanceof ApiError && err.status === 403) {
+        setError('登录请求被服务器拒绝')
+      } else if (err instanceof ApiError) {
+        setError(`服务器请求失败（HTTP ${err.status}）`)
       } else {
         setError('暂时无法登录，请检查网络连接后重试')
       }

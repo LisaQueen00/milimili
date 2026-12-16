@@ -1,3 +1,6 @@
+import { isTauri } from '@tauri-apps/api/core'
+import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
+
 import { getServerUrl } from '../config/server'
 import {
   getAuthMode,
@@ -35,16 +38,29 @@ export async function apiRequest<T>(
     }
   }
 
-  const response = await fetch(
-    `${getServerUrl()}${path}`,
-    {
-      ...options,
-      headers,
-      credentials: authMode === 'cookie'
-        ? 'include'
-        : 'omit',
-    },
-  )
+  const url = `${getServerUrl()}${path}`
+
+  const requestOptions: RequestInit = {
+    ...options,
+    headers,
+    credentials: authMode === 'cookie'
+      ? 'include'
+      : 'omit',
+  }
+
+  const useNativeTransport =
+    isTauri() && authMode === 'bearer'
+
+  if (useNativeTransport) {
+    headers.set('Origin', '')
+  }
+
+  const response = useNativeTransport
+    ? await nativeFetch(url, {
+      ...requestOptions,
+      maxRedirections: 0,
+    })
+    : await fetch(url, requestOptions)
 
   const data = await response.json().catch(() => null)
 

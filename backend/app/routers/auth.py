@@ -39,6 +39,13 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
     auth_mode: Literal["cookie", "bearer"] = "cookie"
 
+    client_type: Literal["web", "native", "mobile"] | None = None
+    device_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+    )
+
 
 class LoginResponse(BaseModel):
     id: str
@@ -135,9 +142,10 @@ async def login(
     token, _ = await create_session(
         db=db,
         user_id=locked_user.id,
-        client_type=(
+        client_type=data.client_type or (
             "web" if data.auth_mode == "cookie" else "native"
         ),
+        device_name=data.device_name,
         user_agent=request.headers.get("user-agent", "")[:512] or None,
     )
 

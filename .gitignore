@@ -15,3 +15,8 @@ dist/
 
 # macOS
 .DS_Store
+
+Pods/
+DerivedData/
+*.xcarchive/
+*.ipa
