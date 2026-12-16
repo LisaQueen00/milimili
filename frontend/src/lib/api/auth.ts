@@ -5,6 +5,8 @@ import {
   clearSessionToken,
 } from '../auth/session'
 
+import { getClientDevice } from '../platform/device'
+
 export interface AuthUser {
   id: string
   username: string
@@ -33,6 +35,7 @@ export async function login(
     method: 'POST',
     body: JSON.stringify({
       ...data,
+      ...getClientDevice(),
       auth_mode: authMode,
     }),
   })
@@ -47,7 +50,7 @@ export async function login(
       throw new Error('Invalid login token response')
     }
 
-    setSessionToken(result.token)
+    await setSessionToken(result.token)
   }
 
   return {
@@ -70,7 +73,7 @@ export async function logout() {
     },
   )
 
-  clearSessionToken()
+  await clearSessionToken()
 
   return result
 }

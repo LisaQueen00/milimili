@@ -18,6 +18,7 @@ import { ServerConfig } from './ServerConfig'
 import {
     getAuthMode,
     getSessionToken,
+    restoreSessionToken,
     clearSessionToken,
 } from '../../lib/auth/session'
 
@@ -43,30 +44,50 @@ export function AuthGate({ children }: AuthGateProps) {
     useEffect(() => {
         let cancelled = false
 
-        if (
-            getAuthMode() === 'bearer' &&
-            !getSessionToken()
-        ) {
-            setState({ status: 'anonymous' })
-            return
-        }
+        async function initialize() {
+            try {
+                await restoreSessionToken()
 
-        getCurrentUser()
-            .then((user) => {
-                if (!cancelled) {
-                    setState({ status: 'authenticated', user })
+                if (cancelled) return
+
+                if (
+                    getAuthMode() === 'bearer' &&
+                    !getSessionToken()
+                ) {
+                    setState({ status: 'anonymous' })
+                    return
                 }
-            })
-            .catch((err: unknown) => {
+
+                const user = await getCurrentUser()
+
+                if (!cancelled) {
+                    setState({
+                        status: 'authenticated',
+                        user,
+                    })
+                }
+            } catch (err: unknown) {
                 if (cancelled) return
 
                 if (err instanceof ApiError && err.status === 401) {
-                    clearSessionToken()
-                    setState({ status: 'anonymous' })
+                    try {
+                        await clearSessionToken()
+
+                        if (!cancelled) {
+                            setState({ status: 'anonymous' })
+                        }
+                    } catch {
+                        if (!cancelled) {
+                            setState({ status: 'error' })
+                        }
+                    }
                 } else {
                     setState({ status: 'error' })
                 }
-            })
+            }
+        }
+
+        void initialize()
 
         return () => {
             cancelled = true
@@ -80,10 +101,20 @@ export function AuthGate({ children }: AuthGateProps) {
 
         let cancelled = false
 
-        function onSessionRevoked() {
-            clearSessionToken()
+        async function onSessionRevoked() {
             socket.disconnect()
-            setState({ status: 'anonymous' })
+
+            try {
+                await clearSessionToken()
+
+                if (!cancelled) {
+                    setState({ status: 'anonymous' })
+                }
+            } catch {
+                if (!cancelled) {
+                    setState({ status: 'error' })
+                }
+            }
         }
 
         async function verifySession() {

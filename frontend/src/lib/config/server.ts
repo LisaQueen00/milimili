@@ -11,6 +11,14 @@ export function normalizeServerUrl(value: string): string {
   }
 
   if (
+    url.protocol === 'http:' &&
+    url.hostname !== 'localhost' &&
+    url.hostname !== '127.0.0.1'
+  ) {
+    throw new Error('远程服务器必须使用 HTTPS')
+  }
+
+  if (
     url.username ||
     url.password ||
     url.search ||
@@ -23,10 +31,12 @@ export function normalizeServerUrl(value: string): string {
   return url.origin
 }
 
+const ACTIVE_SERVER_URL = normalizeServerUrl(
+  localStorage.getItem(STORAGE_KEY) ?? DEFAULT_SERVER_URL,
+)
+
 export function getServerUrl(): string {
-  return normalizeServerUrl(
-    localStorage.getItem(STORAGE_KEY) ?? DEFAULT_SERVER_URL,
-  )
+  return ACTIVE_SERVER_URL
 }
 
 export function setServerUrl(value: string): void {

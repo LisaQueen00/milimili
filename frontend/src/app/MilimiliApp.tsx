@@ -14,7 +14,8 @@ import { GroupInvite } from '../features/messaging/GroupInvite'
 import {
   requestNotificationPermission,
   notifyMessage,
-} from '../lib/notifications/browser'
+  getNotificationPermissionError,
+} from '../lib/notifications'
 import type { Message } from '../types/message'
 import { useEffect, useRef, useState } from 'react'
 import { totalUnread } from '../features/messaging/unread'
@@ -239,9 +240,7 @@ export default function MilimiliApp({
 
         if (permission !== 'granted') {
           setActionError(
-            permission === 'unsupported'
-              ? '当前浏览器不支持系统通知'
-              : '请在浏览器设置中允许消息通知',
+            getNotificationPermissionError(permission),
           )
           return
         }
@@ -923,13 +922,12 @@ export default function MilimiliApp({
                             {pinned[c.id] && (
                               <Pin className="size-4! shrink-0 rotate-35 fill-current" />
                             )}
-                            { messageState.unread[c.id] ? (
+                            {messageState.unread[c.id] ? (
                               <em
-                                className={`min-w-5 shrink-0 rounded-full px-1 text-center text-xs leading-5 not-italic text-on-primary ${
-                                  effectiveMuted[c.id]
+                                className={`min-w-5 shrink-0 rounded-full px-1 text-center text-xs leading-5 not-italic text-on-primary ${effectiveMuted[c.id]
                                     ? 'bg-muted'
                                     : 'bg-primary'
-                                }`}
+                                  }`}
                               >
                                 {messageState.unread[c.id] > 99
                                   ? '99+'
@@ -997,7 +995,7 @@ export default function MilimiliApp({
               {messageState.storageError}
             </p>
           )}
-          
+
           {actionError && (
             <div className="flex items-center gap-2 bg-surface px-4 py-2 text-sm text-error">
               <span role="alert" className="flex-1">
@@ -1180,49 +1178,49 @@ export default function MilimiliApp({
                   key={member.user_id}
                   className="flex items-center gap-1"
                 >
-                <ListItem
-                  className="min-w-0 flex-1"
-                  onClick={() => {
-                    if (member.user_id === user.id) {
-                      setCategory(0)
-                      navigate(2, true)
-                    } else if (
-                      contactState.contacts.some(
-                        (c) => c.id === member.user_id,
-                      )
-                    ) {
-                      profile(member.user_id)
-                    }
-                  }}
-                >
-                  <Avatar userId={member.user_id} size={34} />
-                  <span className="truncate">
-                    {member.display_name}
-                  </span>
+                  <ListItem
+                    className="min-w-0 flex-1"
+                    onClick={() => {
+                      if (member.user_id === user.id) {
+                        setCategory(0)
+                        navigate(2, true)
+                      } else if (
+                        contactState.contacts.some(
+                          (c) => c.id === member.user_id,
+                        )
+                      ) {
+                        profile(member.user_id)
+                      }
+                    }}
+                  >
+                    <Avatar userId={member.user_id} size={34} />
+                    <span className="truncate">
+                      {member.display_name}
+                    </span>
+
+                    {chat.type === 'group' &&
+                      member.user_id === chat.created_by && (
+                        <span className="ml-auto shrink-0 text-xs text-accent">
+                          创建者
+                        </span>
+                      )}
+                  </ListItem>
 
                   {chat.type === 'group' &&
-                    member.user_id === chat.created_by && (
-                      <span className="ml-auto shrink-0 text-xs text-accent">
-                        创建者
-                      </span>
+                    chat.created_by === user.id &&
+                    member.user_id !== user.id && (
+                      <IconButton
+                        title="移除成员"
+                        disabled={busy}
+                        onClick={() => void kickMember(
+                          chat,
+                          member.user_id,
+                          member.display_name,
+                        )}
+                      >
+                        <X className="text-error" />
+                      </IconButton>
                     )}
-                </ListItem>
-
-                {chat.type === 'group' &&
-                  chat.created_by === user.id &&
-                  member.user_id !== user.id && (
-                    <IconButton
-                      title="移除成员"
-                      disabled={busy}
-                      onClick={() => void kickMember(
-                        chat,
-                        member.user_id,
-                        member.display_name,
-                      )}
-                    >
-                      <X className="text-error" />
-                    </IconButton>
-                  )}
                 </div>
               ))}
 
