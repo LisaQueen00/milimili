@@ -1,5 +1,8 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
+import { getServerUrl } from '../config/server'
+import {
+  getAuthMode,
+  getSessionToken,
+} from '../auth/session'
 
 export class ApiError extends Error {
   readonly status: number
@@ -18,17 +21,28 @@ export async function apiRequest<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(options.headers)
+  const authMode = getAuthMode()
 
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
+  if (authMode === 'bearer') {
+    const token = getSessionToken()
+
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`)
+    }
+  }
+
   const response = await fetch(
-    `${API_BASE_URL}${path}`,
+    `${getServerUrl()}${path}`,
     {
       ...options,
       headers,
-      credentials: 'include',
+      credentials: authMode === 'cookie'
+        ? 'include'
+        : 'omit',
     },
   )
 

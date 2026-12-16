@@ -1,5 +1,6 @@
 from http.cookies import SimpleCookie
 from uuid import UUID
+from app.core.config import ALLOWED_ORIGINS
 
 from app.db.session import AsyncSessionLocal
 from app.models.user import User
@@ -11,19 +12,38 @@ from datetime import datetime, timezone
 
 async def authenticate_connection(
     environ: dict,
+    auth: dict | None = None,
 ) -> tuple[UUID, UUID] | None:
-    cookie = SimpleCookie()
-    cookie.load(environ.get("HTTP_COOKIE", ""))
-
-    session_cookie = cookie.get("milimili_session")
-
-    if session_cookie is None or not session_cookie.value:
+    if auth is not None and not isinstance(auth, dict):
         return None
+
+    if auth is not None and "token" in auth:
+        token = auth["token"]
+
+        if (
+            not isinstance(token, str)
+            or not token
+            or any(char.isspace() for char in token)
+        ):
+            return None
+    else:
+        if environ.get("HTTP_ORIGIN") not in ALLOWED_ORIGINS:
+            return None
+
+        cookie = SimpleCookie()
+        cookie.load(environ.get("HTTP_COOKIE", ""))
+
+        session_cookie = cookie.get("milimili_session")
+
+        if session_cookie is None or not session_cookie.value:
+            return None
+
+        token = session_cookie.value
 
     async with AsyncSessionLocal() as db:
         login_session = await get_session_by_token(
             db,
-            session_cookie.value,
+            token,
         )
 
         if login_session is None:

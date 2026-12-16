@@ -1,11 +1,24 @@
 import { io } from 'socket.io-client'
+import { getServerUrl } from '../config/server'
+import {
+  getAuthMode,
+  getSessionToken,
+} from '../auth/session'
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
-
-export const socket = io(API_BASE_URL, {
+export const socket = io(getServerUrl(), {
   autoConnect: false,
-  withCredentials: true,
+  withCredentials: getAuthMode() === 'cookie',
+
+  auth: (callback) => {
+    if (getAuthMode() === 'bearer') {
+      callback({
+        token: getSessionToken(),
+      })
+    } else {
+      callback({})
+    }
+  },
+
   reconnection: true,
   reconnectionDelay: 1000,
   reconnectionDelayMax: 5000,

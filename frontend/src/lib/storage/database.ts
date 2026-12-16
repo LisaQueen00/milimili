@@ -5,6 +5,8 @@ import type {
   MessageDeliveredEvent,
 } from '../../types/message'
 
+import { getServerUrl } from '../config/server'
+
 export interface LocalPreference {
   key: string
   value: unknown
@@ -20,8 +22,9 @@ export class MilimiliDatabase extends Dexie {
   preferences!: Table<LocalPreference, string>
 
   constructor(userId: string) {
-    super(`milimili-${userId}`)
+    const serverKey = encodeURIComponent(getServerUrl())
 
+    super(`milimili-${serverKey}-${userId}`)
     this.version(1).stores({
       messages:
         'id, conversation_id, [conversation_id+sequence]',

@@ -3,7 +3,7 @@ import { MessagesSquare } from 'lucide-react'
 import { Button, Input } from '../../components/ui'
 import { login, type AuthUser } from '../../lib/api/auth'
 import { ApiError } from '../../lib/api/client'
-
+import { ServerConfig } from './ServerConfig'
 interface LoginPageProps {
   onSuccess: (user: AuthUser) => void
 }
@@ -55,6 +55,8 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           <h1 className="text-2xl font-semibold">milimili</h1>
           <p className="text-sm text-muted">欢迎回家</p>
         </div>
+
+        <ServerConfig />
 
         <div className="space-y-2">
           <label htmlFor="username" className="text-sm font-medium">

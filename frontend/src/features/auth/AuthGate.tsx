@@ -13,6 +13,13 @@ import { ApiError } from '../../lib/api/client'
 import { LoginPage } from './LoginPage'
 import { Button } from '../../components/ui'
 import { readTheme } from '../../styles/themes'
+import { ServerConfig } from './ServerConfig'
+
+import {
+    getAuthMode,
+    getSessionToken,
+    clearSessionToken,
+} from '../../lib/auth/session'
 
 type AuthState =
     | { status: 'loading' }
@@ -36,6 +43,14 @@ export function AuthGate({ children }: AuthGateProps) {
     useEffect(() => {
         let cancelled = false
 
+        if (
+            getAuthMode() === 'bearer' &&
+            !getSessionToken()
+        ) {
+            setState({ status: 'anonymous' })
+            return
+        }
+
         getCurrentUser()
             .then((user) => {
                 if (!cancelled) {
@@ -46,6 +61,7 @@ export function AuthGate({ children }: AuthGateProps) {
                 if (cancelled) return
 
                 if (err instanceof ApiError && err.status === 401) {
+                    clearSessionToken()
                     setState({ status: 'anonymous' })
                 } else {
                     setState({ status: 'error' })
@@ -65,6 +81,7 @@ export function AuthGate({ children }: AuthGateProps) {
         let cancelled = false
 
         function onSessionRevoked() {
+            clearSessionToken()
             socket.disconnect()
             setState({ status: 'anonymous' })
         }
@@ -135,6 +152,9 @@ export function AuthGate({ children }: AuthGateProps) {
                     ) : (
                         <>
                             <p>暂时无法连接服务器</p>
+                            <div className="w-full max-w-sm px-5">
+                                <ServerConfig />
+                            </div>
                             <Button
                                 onClick={() => {
                                     setState({ status: 'loading' })
