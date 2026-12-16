@@ -1,10 +1,11 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 from sqlalchemy import select
+from app.core.config import ALLOWED_ORIGINS
 
+from app.core.credentials import get_session_token
 from app.core.dependencies import get_authenticated_session, get_authenticated_user
-from app.models.session import Session
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +37,7 @@ global_login_limiter = SlidingWindowRateLimiter(
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=32)
     password: str = Field(min_length=1, max_length=1024)
+    auth_mode: Literal["cookie", "bearer"] = "cookie"
 
 
 class LoginResponse(BaseModel):
@@ -43,6 +45,10 @@ class LoginResponse(BaseModel):
     username: str
     display_name: str
     role: str
+
+class TokenLoginResponse(LoginResponse):
+    token: str
+    token_type: Literal["Bearer"] = "Bearer"
 
 class SessionInfo(BaseModel):
     id: UUID
@@ -55,13 +61,24 @@ class SessionInfo(BaseModel):
     is_current: bool
 
 
-@router.post("/login", response_model=LoginResponse)
+@router.post(
+    "/login",
+    response_model=TokenLoginResponse | LoginResponse,
+)
 async def login(
     data: LoginRequest,
     request: Request,
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if (
+        data.auth_mode == "cookie"
+        and request.headers.get("origin") not in ALLOWED_ORIGINS
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Origin not allowed",
+        )
     # 统一大小写，避免同一用户名绕过计数
     rate_limit_key = data.username.casefold()
 
@@ -118,10 +135,28 @@ async def login(
     token, _ = await create_session(
         db=db,
         user_id=locked_user.id,
-        client_type="web",
+        client_type=(
+            "web" if data.auth_mode == "cookie" else "native"
+        ),
         user_agent=request.headers.get("user-agent", "")[:512] or None,
     )
+
     await db.commit()
+
+    response.headers["Cache-Control"] = "no-store"
+
+    user_data = LoginResponse(
+        id=str(locked_user.id),
+        username=locked_user.username,
+        display_name=locked_user.display_name,
+        role=locked_user.role,
+    )
+
+    if data.auth_mode == "bearer":
+        return TokenLoginResponse(
+            **user_data.model_dump(),
+            token=token,
+        )
 
     response.set_cookie(
         key="milimili_session",
@@ -133,14 +168,7 @@ async def login(
         path="/",
     )
 
-    response.headers["Cache-Control"] = "no-store"
-
-    return LoginResponse(
-        id=str(user.id),
-        username=user.username,
-        display_name=user.display_name,
-        role=user.role,
-    )
+    return user_data
 
 
 @router.get("/me", response_model=LoginResponse)
@@ -157,32 +185,41 @@ async def get_current_user(
 
 @router.post("/logout")
 async def logout(
+    request: Request,
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
     token: Annotated[
         str | None,
-        Cookie(alias="milimili_session"),
-    ] = None,
+        Depends(get_session_token),
+    ],
 ):
     if token is not None:
         login_session = await get_session_by_token(db, token)
 
         if login_session is not None:
+            user_id = login_session.user_id
+            session_id = login_session.id
+
             login_session.revoked_at = datetime.now(timezone.utc)
             await db.commit()
 
-    response.delete_cookie(
-        key="milimili_session",
-        path="/",
-        httponly=True,
-        secure=True,
-        samesite="lax",
-    )
+            await disconnect_revoked_session(
+                user_id,
+                session_id,
+            )
+
+    if request.headers.get("authorization") is None:
+        response.delete_cookie(
+            key="milimili_session",
+            path="/",
+            httponly=True,
+            secure=True,
+            samesite="lax",
+        )
 
     response.headers["Cache-Control"] = "no-store"
 
     return {"message": "Logged out successfully"}
-
 
 @router.get("/sessions", response_model=list[SessionInfo])
 async def list_sessions(
@@ -224,6 +261,7 @@ async def list_sessions(
 @router.delete("/sessions/{session_id}")
 async def revoke_session(
     session_id: UUID,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
     current_session: Annotated[
         Session,
@@ -256,7 +294,10 @@ async def revoke_session(
         target_session_id,
     )
 
-    if target_session.id == current_session.id:
+    if (
+        target_session.id == current_session.id
+        and request.headers.get("authorization") is None
+    ):
         response.delete_cookie(
             key="milimili_session",
             path="/",

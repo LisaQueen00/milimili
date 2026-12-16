@@ -29,7 +29,7 @@ sio = socketio.AsyncServer(
 
 @sio.event
 async def connect(sid, environ, auth):
-    identity = await authenticate_connection(environ)
+    identity = await authenticate_connection(environ, auth)
 
     if identity is None:
         return False

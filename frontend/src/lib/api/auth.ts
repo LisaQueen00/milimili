@@ -1,4 +1,9 @@
 import { apiRequest } from './client'
+import {
+  getAuthMode,
+  setSessionToken,
+  clearSessionToken,
+} from '../auth/session'
 
 export interface AuthUser {
   id: string
@@ -12,21 +17,62 @@ export interface LoginRequest {
   password: string
 }
 
-export function login(data: LoginRequest) {
-  return apiRequest<AuthUser>('/auth/login', {
+interface TokenLoginResponse extends AuthUser {
+  token: string
+  token_type: 'Bearer'
+}
+
+export async function login(
+  data: LoginRequest,
+): Promise<AuthUser> {
+  const authMode = getAuthMode()
+
+  const result = await apiRequest<
+    AuthUser | TokenLoginResponse
+  >('/auth/login', {
     method: 'POST',
-    body: JSON.stringify(data),
+    body: JSON.stringify({
+      ...data,
+      auth_mode: authMode,
+    }),
   })
+
+  if (authMode === 'bearer') {
+    if (
+      !('token' in result) ||
+      typeof result.token !== 'string' ||
+      !result.token ||
+      result.token_type !== 'Bearer'
+    ) {
+      throw new Error('Invalid login token response')
+    }
+
+    setSessionToken(result.token)
+  }
+
+  return {
+    id: result.id,
+    username: result.username,
+    display_name: result.display_name,
+    role: result.role,
+  }
 }
 
 export function getCurrentUser() {
   return apiRequest<AuthUser>('/auth/me')
 }
 
-export function logout() {
-  return apiRequest<{ message: string }>('/auth/logout', {
-    method: 'POST',
-  })
+export async function logout() {
+  const result = await apiRequest<{ message: string }>(
+    '/auth/logout',
+    {
+      method: 'POST',
+    },
+  )
+
+  clearSessionToken()
+
+  return result
 }
 export interface SessionInfo {
   id: string

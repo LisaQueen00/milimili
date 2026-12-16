@@ -1,27 +1,27 @@
+from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import Cookie, Depends, HTTPException, Response, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.credentials import get_session_token
 from app.db.session import get_db
-from app.models.user import User
-from app.services.session_service import (
-    get_session_by_token,
-    SESSION_LIFETIME_DAYS,
-    touch_session_activity)
-from collections.abc import Callable
 from app.models.session import Session
+from app.models.user import User
 from app.services.permission_service import get_effective_permissions
-
-
+from app.services.session_service import (
+    SESSION_LIFETIME_DAYS,
+    get_session_by_token,
+    touch_session_activity,
+)
 
 
 async def get_authenticated_session(
     db: Annotated[AsyncSession, Depends(get_db)],
     token: Annotated[
         str | None,
-        Cookie(alias="milimili_session"),
-    ] = None,
+        Depends(get_session_token),
+    ],
 ) -> Session:
     if token is None:
         raise HTTPException(
@@ -80,7 +80,9 @@ def require_permission(permission: str) -> Callable:
 
     return check_permission
 
+
 async def refresh_session_on_activity(
+    request: Request,
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
     login_session: Annotated[
@@ -88,8 +90,8 @@ async def refresh_session_on_activity(
         Depends(get_authenticated_session),
     ],
     token: Annotated[
-        str,
-        Cookie(alias="milimili_session"),
+        str | None,
+        Depends(get_session_token),
     ],
 ) -> None:
     renewed = await touch_session_activity(
@@ -101,6 +103,12 @@ async def refresh_session_on_activity(
         return
 
     await db.commit()
+
+    if request.headers.get("authorization") is not None:
+        return
+
+    if token is None:
+        return
 
     response.set_cookie(
         key="milimili_session",

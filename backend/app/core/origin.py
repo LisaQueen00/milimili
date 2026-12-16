@@ -8,7 +8,6 @@ from app.core.config import ALLOWED_ORIGINS
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
-
 class OriginGuardMiddleware:
     def __init__(self, app: ASGIApp):
         self.app = app
@@ -31,14 +30,23 @@ class OriginGuardMiddleware:
 
         headers = Headers(scope=scope)
         origin = headers.get("origin")
+        authorization = headers.get("authorization")
 
-        if origin is None or origin not in ALLOWED_ORIGINS:
-            response = JSONResponse(
-                {"detail": "Origin not allowed"},
-                status_code=403,
-            )
-
-            await response(scope, receive, send)
+        if origin in ALLOWED_ORIGINS:
+            await self.app(scope, receive, send)
             return
 
-        await self.app(scope, receive, send)
+        if origin is None:
+            if (
+                scope["path"] == "/auth/login"
+                or authorization is not None
+            ):
+                await self.app(scope, receive, send)
+                return
+
+        response = JSONResponse(
+            {"detail": "Origin not allowed"},
+            status_code=403,
+        )
+
+        await response(scope, receive, send)
