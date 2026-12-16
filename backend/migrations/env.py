@@ -27,7 +27,10 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 # Use the database URL loaded from backend/.env
-config.set_main_option("sqlalchemy.url", DATABASE_URL)
+config.set_main_option(
+    "sqlalchemy.url",
+    DATABASE_URL.replace("%", "%%"),
+)
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
