@@ -5,10 +5,17 @@ import aiohttp
 import socketio
 from uuid import uuid4
 
-BASE_URL = "http://127.0.0.1:8000"
-ORIGIN = "http://localhost:5173"
+import os
 
+BASE_URL = os.getenv(
+    "MILIMILI_BASE_URL",
+    "http://127.0.0.1:8000",
+)
 
+ORIGIN = os.getenv(
+    "MILIMILI_ORIGIN",
+    "http://localhost:5173",
+)
 async def main():
     username = input("Username: ")
     password = getpass("Password: ")
