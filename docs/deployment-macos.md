@@ -176,9 +176,9 @@ tail -n 100 logs/server-error.log
 tail -f logs/server-error.log
 ```
 
-## 7. 数据库自动恢复
+## 7. 数据库与信箱自动恢复
 
-项目提供的 PostgreSQL Compose 配置使用：
+项目提供的 PostgreSQL 和 NATS Compose 配置使用：
 
 ```yaml
 restart: unless-stopped
@@ -190,7 +190,7 @@ restart: unless-stopped
 
 - milimili Server 通过 LaunchDaemon 自动启动。
 - Kiri 通过用户级 LaunchAgent 自动启动。
-- PostgreSQL 随容器运行环境恢复。
+- PostgreSQL 和 NATS 随容器运行环境恢复。
 
 如果 Kiri 依赖用户登录，则系统重启后需要先登录 macOS，
 才能恢复完整的数据库及 IM 业务能力。
@@ -203,7 +203,7 @@ restart: unless-stopped
 
 - milimili Server 是否自动启动。
 - 容器运行环境是否正常。
-- PostgreSQL 是否自动恢复。
+- PostgreSQL 和 NATS 是否自动恢复，原有两个卷是否仍在使用。
 - HTTP API 是否正常。
 - 用户登录及 Socket.IO 连接是否正常。
 
@@ -216,4 +216,6 @@ restart: unless-stopped
 - 当前版本使用单 Worker。
 - 更新代码或配置后，根据需要重启服务。
 - 当前日志配置尚未包含自动日志轮转，应定期检查日志大小。
-- Server 重启会导致运行态消息缓存和连接状态丢失。
+- Server 重启后需重连，验证停机前积压的测试消息能继续送达且不重复显示。
+- LaunchDaemon 运行用户必须有权限访问 CHAT_KEY_FILE 及其父目录。不要在 plist 中写入密钥或 Token。
+- 启动前按 [Server 部署指南](server-deployment.md) 完成迁移及密钥备份。数据库不可用时启动校验可能失败，检查恢复日志及单 Worker 进程状态。

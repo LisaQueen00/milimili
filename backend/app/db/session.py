@@ -14,6 +14,7 @@ from app.core.config import DATABASE_URL
 engine = create_async_engine(
     DATABASE_URL,
     echo=False,
+    hide_parameters=True,
     pool_pre_ping=True,
 )
 

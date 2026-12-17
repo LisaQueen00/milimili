@@ -1,4 +1,5 @@
 export interface Message {
+  reliable?: boolean
   id: string
   client_message_id: string
   conversation_id: string
@@ -21,6 +22,7 @@ export type SendMessageResult =
       ok: true
       duplicate: boolean
       message_id: string
+      created_at: string
       sequence: number
     }
   | {
@@ -29,6 +31,7 @@ export type SendMessageResult =
     }
 
 export interface MessageAckPayload {
+  outcome: Outcome
   message_id: string
 }
 
@@ -56,6 +59,9 @@ export type SendStatus =
   | 'unknown'
 
 export interface OutgoingMessage {
+  envelope?: Envelope
+  retryAt?: number
+  attempts?: number
   payload: SendMessagePayload
   status: SendStatus
   created_at: string
@@ -67,3 +73,17 @@ export type DeliveryStore = Record<
   string,
   Record<string, MessageDeliveredEvent>
 >
+
+export interface Envelope {
+  protocol_version: 1
+  key_id: string
+  nonce: string
+  ciphertext: string
+}
+
+export type EncryptedEvent = Omit<Message, 'type' | 'content'> & {
+  envelope: Envelope
+  expires_at: string
+}
+
+export type Outcome = 'saved' | 'discarded_by_local_policy'

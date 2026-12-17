@@ -1,3 +1,4 @@
+from app.realtime.sessions import disconnect_invalid_sessions
 from typing import Annotated
 import uuid
 
@@ -123,6 +124,7 @@ async def disable_user_endpoint(
     try:
         user = await disable_user(db, user_id)
         await db.commit()
+        await disconnect_invalid_sessions(user_id)
 
     except UserNotFoundError:
         raise HTTPException(
@@ -166,6 +168,7 @@ async def reset_password_endpoint(
         )
 
         await db.commit()
+        await disconnect_invalid_sessions(user_id)
 
     except UserNotFoundError:
         raise HTTPException(
@@ -238,6 +241,7 @@ async def assign_user_role_endpoint(
         )
 
         await db.commit()
+        await disconnect_invalid_sessions(user_id)
 
     except UserNotFoundError:
         raise HTTPException(

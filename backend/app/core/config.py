@@ -36,3 +36,28 @@ if not ALLOWED_ORIGINS:
         "ALLOWED_ORIGINS is not configured. "
         "Please check backend/.env"
     )
+
+def positive(name: str, default: int) -> int:
+    value = int(os.environ.get(name, default))
+    if value <= 0:
+        raise RuntimeError(f"Invalid {name}")
+    return value
+
+
+CHAT_KEY_FILE = os.getenv("CHAT_KEY_FILE", "")
+NATS_URL = os.getenv("NATS_URL", "nats://127.0.0.1:4222")
+NATS_TOKEN = os.getenv("NATS_TOKEN")
+ALLOW_LOCAL_HTTP = os.getenv("ALLOW_LOCAL_HTTP") == "1"
+OUTBOX_COUNT = positive("OUTBOX_COUNT", 50_000)
+OUTBOX_BYTES = positive("OUTBOX_BYTES", 256 << 20)
+TARGET_LIMIT = positive("TARGET_LIMIT", 2_000_000)
+RETENTION_DAYS = positive("METADATA_DAYS", 37)
+if RETENTION_DAYS < 37:
+    raise RuntimeError("Metadata must outlive the retry window")
+STREAM_COUNT = positive("STREAM_COUNT", 500_000)
+STREAM_BYTES = positive("STREAM_BYTES", 1 << 30)
+WATERMARK = positive("INBOUND_PERCENT", 70) / 100
+if WATERMARK >= 1:
+    raise RuntimeError("Reserve capacity for dispatch")
+ACK_WAIT = positive("ACK_WAIT", 60)
+DEDUP_WINDOW = positive("DEDUP_WINDOW", 600)

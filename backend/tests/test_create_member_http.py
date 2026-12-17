@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 import getpass
 import json
@@ -85,6 +86,7 @@ def main():
             "POST",
             "/auth/login",
             {
+                "installation_id": str(uuid4()),
                 "username": "administrator",
                 "password": admin_password,
             },

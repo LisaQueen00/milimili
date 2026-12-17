@@ -129,7 +129,7 @@ export function Thread({
   }, [draft.text])
 
   async function submit() {
-    if (submittingRef.current || !connected || !draft.text.trim()) {
+    if (submittingRef.current || !draft.text.trim()) {
       return
     }
 
@@ -325,7 +325,7 @@ export function Thread({
             aria-label="输入消息"
             className="max-h-36 min-w-0 flex-1 resize-none overflow-y-auto rounded-md outline-none text-base desktop:text-[15px]"
             rows={1}
-            placeholder={connected ? '输入消息…' : '连接已断开'}
+            placeholder={connected ? '输入消息…' : '离线，恢复连接后发送'}
             value={draft.text}
             maxLength={4096}
             readOnly={submitting}
@@ -355,7 +355,7 @@ export function Thread({
           <IconButton
             title="发送"
             variant="primary"
-            disabled={submitting || !connected || !draft.text.trim()}
+            disabled={submitting || !draft.text.trim()}
             onClick={submit}
           >
             <SendHorizontal />

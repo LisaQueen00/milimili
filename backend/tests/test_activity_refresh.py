@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -30,6 +31,7 @@ async def prepare_session():
         assert user is not None
 
         token, login_session = await create_session(
+            installation_id=uuid4(),
             db=db,
             user_id=user.id,
             client_type="web",

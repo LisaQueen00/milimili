@@ -1,15 +1,12 @@
 from uuid import UUID
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-class SequenceManager:
-    def __init__(self):
-        self._sequences: dict[UUID, int] = {}
-
-    def next(self, conversation_id: UUID) -> int:
-        sequence = self._sequences.get(conversation_id, 0) + 1
-        self._sequences[conversation_id] = sequence
-
-        return sequence
+from app.models import Conversation
 
 
-sequence_manager = SequenceManager()
+async def lock_conversation(db: AsyncSession, cid: UUID) -> Conversation | None:
+    return await db.scalar(select(Conversation).where(
+        Conversation.id == cid, Conversation.status == "active",
+    ).with_for_update())

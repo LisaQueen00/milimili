@@ -1,26 +1,52 @@
-from datetime import datetime, timezone
+from base64 import b64decode, b64encode
+from datetime import datetime
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, field_validator
 
 
-class Message(BaseModel):
-    id: UUID = Field(default_factory=uuid4)
+class Envelope(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    protocol_version: Literal[1]
+    key_id: str = Field(pattern="^[0-9a-f]{64}$")
+    nonce: str = Field(min_length=16, max_length=16)
+    ciphertext: str = Field(min_length=24, max_length=43692)
+
+    @field_validator("protocol_version", mode="before")
+    @classmethod
+    def integer_version(cls, value: object) -> int:
+        if type(value) is not int:
+            raise ValueError("Invalid protocol version")
+        return value
+
+    @field_validator("nonce", "ciphertext")
+    @classmethod
+    def canonical(cls, value: str, info: ValidationInfo) -> str:
+        raw = b64decode(value, validate=True)
+        if b64encode(raw).decode() != value or (
+            len(raw) != 12 if info.field_name == "nonce" else not 16 < len(raw) <= 32768
+        ):
+            raise ValueError("Invalid envelope")
+        return value
+
+
+class Send(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     client_message_id: UUID
     conversation_id: UUID
+    envelope: Envelope
+
+
+class Event(Send):
+    id: UUID
     sender_id: UUID
-    sequence: int | None = Field(default=None, ge=1)
-    type: Literal["text"] = "text"
-    content: str = Field(min_length=1, max_length=4096)
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    sequence: int
+    created_at: datetime
+    expires_at: datetime
 
-    @field_validator("content")
-    @classmethod
-    def validate_content(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Message content cannot be blank")
 
-        return value
+class Confirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: UUID
+    outcome: Literal["saved", "discarded_by_local_policy"] = "saved"

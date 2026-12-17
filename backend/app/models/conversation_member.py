@@ -24,6 +24,8 @@ class ConversationMember(Base):
         index=True,
     )
 
+    membership_id: Mapped[uuid.UUID] = mapped_column(server_default=func.gen_random_uuid())
+
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

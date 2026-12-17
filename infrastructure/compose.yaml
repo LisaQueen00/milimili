@@ -1,4 +1,16 @@
 services:
+  nats:
+    image: nats:2.11.8-alpine
+    restart: unless-stopped
+    command: ["-c", "/etc/nats/mailbox.conf"]
+    environment:
+      NATS_TOKEN: ${NATS_TOKEN:?Set NATS_TOKEN}
+    ports:
+      - "127.0.0.1:${NATS_PORT:-4222}:4222"
+    volumes:
+      - nats_data:/data
+      - ./nats.conf:/etc/nats/mailbox.conf:ro
+
   postgres:
     image: postgres:18
     restart: unless-stopped
@@ -16,3 +28,4 @@ services:
 
 volumes:
   postgres_data:
+  nats_data:

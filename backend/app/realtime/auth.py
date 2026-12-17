@@ -1,3 +1,4 @@
+from app.services.device_service import current_device, touch_device
 from http.cookies import SimpleCookie
 from uuid import UUID
 from app.core.config import ALLOWED_ORIGINS
@@ -46,7 +47,7 @@ async def authenticate_connection(
             token,
         )
 
-        if login_session is None:
+        if login_session is None or login_session.management:
             return None
 
         user = await db.get(User, login_session.user_id)
@@ -54,6 +55,8 @@ async def authenticate_connection(
         if user is None or user.status != "active":
             return None
 
+        await touch_device(db, login_session)
+        await db.commit()
         return user.id, login_session.id
 
 
@@ -66,6 +69,8 @@ async def validate_connection_session(
 
         if (
             login_session is None
+            or login_session.management
+            or not await current_device(db, login_session)
             or login_session.user_id != user_id
             or login_session.revoked_at is not None
             or login_session.expires_at <= datetime.now(timezone.utc)

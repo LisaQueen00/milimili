@@ -1,3 +1,4 @@
+import { prepareKey, clearKey } from '../../lib/crypto/envelope'
 import { socket } from '../../lib/realtime/socket'
 import {
     useEffect,
@@ -44,6 +45,7 @@ export function AuthGate({ children }: AuthGateProps) {
     useEffect(() => {
         let cancelled = false
 
+        const controller = new AbortController()
         async function initialize() {
             try {
                 await restoreSessionToken()
@@ -59,6 +61,13 @@ export function AuthGate({ children }: AuthGateProps) {
                 }
 
                 const user = await getCurrentUser()
+                if (cancelled) return
+                try {
+                    await prepareKey(user.id, controller.signal)
+                } catch {
+                    if (!cancelled) setState({ status: 'error' })
+                    return
+                }
 
                 if (!cancelled) {
                     setState({
@@ -91,10 +100,12 @@ export function AuthGate({ children }: AuthGateProps) {
 
         return () => {
             cancelled = true
+            controller.abort()
+            clearKey()
         }
     }, [revision])
 
-    const authenticated = state.status === 'authenticated'
+    const authenticated = state.status === 'authenticated' ? state.user.id : null
 
     useEffect(() => {
         if (!authenticated) return
@@ -103,6 +114,7 @@ export function AuthGate({ children }: AuthGateProps) {
 
         async function onSessionRevoked() {
             socket.disconnect()
+            clearKey()
 
             try {
                 await clearSessionToken()
@@ -119,7 +131,8 @@ export function AuthGate({ children }: AuthGateProps) {
 
         async function verifySession() {
             try {
-                await getCurrentUser()
+                const user = await getCurrentUser()
+                if (!cancelled && user.id !== authenticated) window.location.reload()
             } catch (err: unknown) {
                 if (cancelled) return
 
@@ -162,6 +175,8 @@ export function AuthGate({ children }: AuthGateProps) {
 
     async function handleLogout() {
         await logout()
+        socket.disconnect()
+        clearKey()
         setState({ status: 'anonymous' })
     }
 
@@ -172,9 +187,10 @@ export function AuthGate({ children }: AuthGateProps) {
         <div data-theme={readTheme()}>
             {state.status === 'anonymous' ? (
                 <LoginPage
-                    onSuccess={(user) =>
-                        setState({ status: 'authenticated', user })
-                    }
+                    onSuccess={() => {
+                        setState({ status: 'loading' })
+                        setRevision(value => value + 1)
+                    }}
                 />
             ) : (
                 <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background text-on-surface">

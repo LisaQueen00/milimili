@@ -8,6 +8,7 @@ from app.core.credentials import get_session_token
 from app.db.session import get_db
 from app.models.session import Session
 from app.models.user import User
+from app.services.device_service import touch_device
 from app.services.permission_service import get_effective_permissions
 from app.services.session_service import (
     SESSION_LIFETIME_DAYS,
@@ -17,6 +18,7 @@ from app.services.session_service import (
 
 
 async def get_authenticated_session(
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
     token: Annotated[
         str | None,
@@ -44,6 +46,17 @@ async def get_authenticated_session(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
         )
+
+    if login_session.management:
+        if (
+            request.method != "POST"
+            or request.scope["route"].path != "/users"
+            or not request.headers.get("authorization")
+        ):
+            raise HTTPException(403, "Restricted session")
+    else:
+        await touch_device(db, login_session)
+        await db.commit()
 
     return login_session
 

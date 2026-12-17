@@ -14,6 +14,7 @@ export function insertMessage(
   }
 
   const updated = [...messages, message].sort((a, b) => {
+    if (!!a.reliable !== !!b.reliable) return a.reliable ? 1 : -1
     if (a.sequence !== null && b.sequence !== null) {
       return a.sequence - b.sequence
     }

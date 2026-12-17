@@ -38,3 +38,16 @@ async def disconnect_revoked_session(
                 await sio.disconnect(sid)
             except Exception:
                 logger.exception("Session disconnection failed")
+
+
+async def disconnect_invalid_sessions(user_id: UUID) -> None:
+    from app.realtime.auth import validate_connection_session
+
+    for sid, _ in list(sio.manager.get_participants("/", f"user:{user_id}")):
+        try:
+            identity = await sio.get_session(sid)
+        except KeyError:
+            continue
+        session_id = UUID(identity["session_id"])
+        if not await validate_connection_session(user_id, session_id):
+            await disconnect_revoked_session(user_id, session_id)

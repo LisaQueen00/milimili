@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import socketio
 from app.realtime.server import sio
+from app.realtime.consumer import connections
+from app.db.session import engine
 
 from app.core.config import ALLOWED_ORIGINS
 
@@ -14,22 +16,34 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 
 from app.messaging.runtime import cleanup_loop
+from app.routers.messaging import router as messaging_router
+from app.realtime import server
+from app.services.chat_key_service import load_key
+from app.core.config import NATS_TOKEN
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    cleanup_task = asyncio.create_task(
-        cleanup_loop()
-    )
-
+    if not NATS_TOKEN:
+        raise RuntimeError("Configure NATS_TOKEN")
+    server.key_id = (await load_key())[0]
     try:
-        yield
-
+        cleanup_task = asyncio.create_task(cleanup_loop())
+        try:
+            yield
+        finally:
+            cleanup_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup_task
     finally:
-        cleanup_task.cancel()
-
-        with suppress(asyncio.CancelledError):
-            await cleanup_task
+        server.key_id = None
+        connections.inflight.clear()
+        connections.online.clear()
+        connections.wake = asyncio.Event()
+        try:
+            await sio.shutdown()
+        finally:
+            await engine.dispose()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -43,6 +57,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
 )
 app.include_router(auth_router)
+app.include_router(messaging_router)
 app.include_router(users_router)
 app.include_router(conversations_router)
 

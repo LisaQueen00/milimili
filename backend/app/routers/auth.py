@@ -1,3 +1,5 @@
+from app.services.permission_service import get_effective_permissions
+from app.services.device_service import revoke
 from typing import Annotated, Literal
 from uuid import UUID
 from sqlalchemy import select
@@ -35,6 +37,8 @@ global_login_limiter = SlidingWindowRateLimiter(
 )
 
 class LoginRequest(BaseModel):
+    installation_id: UUID | None = None
+    management: bool = False
     username: str = Field(min_length=1, max_length=32)
     password: str = Field(min_length=1, max_length=1024)
     auth_mode: Literal["cookie", "bearer"] = "cookie"
@@ -139,7 +143,20 @@ async def login(
             detail="Invalid username or password",
         )
 
+    if data.management:
+        if (
+            data.auth_mode != "bearer"
+            or data.installation_id is not None
+            or locked_user.role not in {"operator", "super_admin"}
+            or "user:create" not in await get_effective_permissions(db, locked_user.role)
+        ):
+            raise HTTPException(403, "Management session denied")
+    elif not data.installation_id or data.installation_id.version != 4:
+        raise HTTPException(400, "client_upgrade_required")
+
     token, _ = await create_session(
+        installation_id=data.installation_id,
+        management=data.management,
         db=db,
         user_id=locked_user.id,
         client_type=data.client_type or (
@@ -208,7 +225,7 @@ async def logout(
             user_id = login_session.user_id
             session_id = login_session.id
 
-            login_session.revoked_at = datetime.now(timezone.utc)
+            await revoke(db, login_session)
             await db.commit()
 
             await disconnect_revoked_session(
@@ -243,6 +260,7 @@ async def list_sessions(
         select(Session)
         .where(
             Session.user_id == current_session.user_id,
+            Session.management.is_(False),
             Session.revoked_at.is_(None),
             Session.expires_at > now,
         )
@@ -294,7 +312,7 @@ async def revoke_session(
     target_session_id = target_session.id
 
     if target_session.revoked_at is None:
-        target_session.revoked_at = datetime.now(timezone.utc)
+        await revoke(db, target_session)
         await db.commit()
 
     await disconnect_revoked_session(

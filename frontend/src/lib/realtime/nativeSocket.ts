@@ -4,7 +4,22 @@ import { listen } from '@tauri-apps/api/event'
 import { getServerUrl } from '../config/server'
 import { getSessionToken } from '../auth/session'
 
-type Listener = (...args: any[]) => void
+import type { EncryptedEvent, MessageDeliveredEvent } from '../../types/message'
+
+interface EventArgs {
+    connect: []
+    disconnect: [unknown]
+    connect_error: [Error]
+    reconnect_attempt: []
+    'session:revoked': [unknown]
+    'conversation:updated': [unknown]
+    'conversation:event': [EncryptedEvent]
+    'message:delivered': [MessageDeliveredEvent]
+}
+
+type Subscription = {
+    [K in keyof EventArgs]: [event: K, listener: (...args: EventArgs[K]) => void]
+}[keyof EventArgs]
 
 interface NativeRealtimeEvent {
     connectionId: number
@@ -13,9 +28,9 @@ interface NativeRealtimeEvent {
 }
 
 class EventDispatcher {
-    private listeners = new Map<string, Set<Listener>>()
+    private listeners = new Map<string, Set<(...args: unknown[]) => void>>()
 
-    on(event: string, listener: Listener): this {
+    on(...[event, listener]: Subscription): this {
         let listeners = this.listeners.get(event)
 
         if (!listeners) {
@@ -23,13 +38,13 @@ class EventDispatcher {
             this.listeners.set(event, listeners)
         }
 
-        listeners.add(listener)
+        listeners.add(listener as (...args: unknown[]) => void)
 
         return this
     }
 
-    off(event: string, listener: Listener): this {
-        this.listeners.get(event)?.delete(listener)
+    off(...[event, listener]: Subscription): this {
+        this.listeners.get(event)?.delete(listener as (...args: unknown[]) => void)
 
         return this
     }
@@ -143,7 +158,6 @@ class NativeSocket extends EventDispatcher {
         const connectionId = ++this.connectionId
 
         this.operation = this.operation
-            .catch(() => undefined)
             .then(async () => {
                 if (connectionId !== this.connectionId) return
 
@@ -183,11 +197,10 @@ class NativeSocket extends EventDispatcher {
         this.connecting = false
 
         this.operation = this.operation
-            .catch(() => undefined)
             .then(async () => {
                 await invoke('realtime_disconnect')
             })
-            .catch(console.error)
+            .catch(() => console.warn('Native socket disconnect failed'))
 
         if (wasConnected) {
             this.dispatch('disconnect', 'client disconnect')
@@ -198,7 +211,7 @@ class NativeSocket extends EventDispatcher {
 
     timeout(timeoutMs: number) {
         return {
-            emitWithAck: async <T = any>(
+            emitWithAck: async <T = unknown>(
                 event: string,
                 payload: unknown,
             ): Promise<T> => {

@@ -16,7 +16,7 @@ milimili 是一个支持独立部署的即时通信系统，
 - 各 Server 实例独立管理用户、权限及数据。
 - IM 核心功能独立于 Agent 系统。
 - 服务端不持久化聊天历史。
-- 客户端自主选择 Server（计划支持）。
+- 客户端自主选择 Server。
 - 网络接入方式由部署者自主决定。
 
 ## 技术栈
@@ -25,6 +25,7 @@ milimili 是一个支持独立部署的即时通信系统，
 - Backend: Python 3.12 + FastAPI
 - Realtime: Socket.IO
 - Database: PostgreSQL 18
+- Mailbox: NATS JetStream 2.11.8
 - Database Migration: Alembic
 - Package Managers: pnpm / uv
 
@@ -53,7 +54,7 @@ milimili/
 
 ## 本地开发
 
-### 1. 启动 PostgreSQL
+### 1. 启动 PostgreSQL 和 NATS
 
 进入 infrastructure 目录：
 
@@ -62,10 +63,10 @@ cd infrastructure
 cp .env.example .env
 ```
 
-必须手动修改 .env 中的数据库密码及端口。
+为开发环境单独设置数据库密码、内部 NATS_TOKEN（随机 32 字节的十六进制表示）和未占用端口。
 
 ```bash
-docker compose up -d
+docker compose -p milimili-dev up -d
 ```
 
 ### 2. 初始化后端
@@ -80,12 +81,16 @@ cp .env.example .env
 
 必须手动修改 backend/.env，
 使数据库连接信息与实际 PostgreSQL 配置一致，
-并配置允许的客户端来源。
+并配置允许的客户端来源。NATS_URL 和 NATS_TOKEN 与开发容器对应。
+仅在本地回环开发时设置 ALLOW_LOCAL_HTTP=1。浏览器与后端使用相同主机名。
+在仓库外新建权限为 700 的私有目录，CHAT_KEY_FILE 指向其中的绝对文件路径。
+共享密钥由服务器发放，授权客户端在本地加解密。同窝用户之间没有密码学隔离。
 
 首次初始化数据库：
 
 ```bash
 uv run alembic upgrade head
+uv run python -m scripts.init_chat_key
 uv run python -m scripts.seed_roles
 uv run python -m scripts.bootstrap_admin
 ```
@@ -111,6 +116,23 @@ pnpm dev
 ```
 
 访问 http://localhost:5173/
+
+## 可靠消息
+
+客户端先保存加密信封。服务器将密文交给用户信箱后确认接受，再分发到各个已启用设备。
+设备本地提交后确认自己的副本。收件用户任意设备确认即产生送达回执。
+容量不足时允许等待和重复投递，原始待投递期限为 30 天。聊天历史和搜索留在客户端。
+
+隔离验收需安装前端依赖、Python 3.12、uv、Node 和支持 !override 的 Docker Compose。
+在仓库根目录执行以下命令。各套件独立创建并清理测试项目和卷。
+浏览器测试可通过 M64_CHROME 指定 Chromium 可执行文件。
+
+```bash
+bash backend/scripts/integration.sh all
+bash backend/scripts/integration.sh handoff
+bash backend/scripts/integration.sh pressure
+bash backend/scripts/integration.sh load
+```
 
 ## 当前开发状态
 

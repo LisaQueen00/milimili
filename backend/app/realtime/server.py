@@ -1,197 +1,115 @@
+import asyncio
+import logging
 from uuid import UUID
-
-from app.db.session import AsyncSessionLocal
-from app.realtime.auth import validate_connection_session, authenticate_connection
-from app.realtime.delivery import deliver_to_user
-from app.services.conversation_service import (
-    ConversationAccessDeniedError,
-    get_conversation_recipient_ids,
-)
 
 import socketio
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
+from nats.errors import Error as BrokerError
 
-from app.core.config import ALLOWED_ORIGINS
-
-from app.messaging.models import Message
-from app.messaging.service import (
-    MessageIDConflictError,
-    message_service,
-)
-from app.messaging.receipts import receipt_manager
+from app.core.config import ALLOWED_ORIGINS, ALLOW_LOCAL_HTTP
+from app.db.session import AsyncSessionLocal
+from app.messaging.mailbox.jetstream import Mailbox
+from app.messaging.models import Confirmation, Send
+from app.messaging.receipts import confirm
+from app.messaging.service import accept, authenticated, Rejected
+from app.models import Acceptance
+from app.realtime.auth import authenticate_connection
+from app.realtime.consumer import connections
+from app.realtime.delivery import deliver_to_user
 
 sio = socketio.AsyncServer(
-    async_mode="asgi",
-    cors_allowed_origins=sorted(ALLOWED_ORIGINS),
-    cors_credentials=True,
+    async_mode="asgi", cors_allowed_origins=sorted(ALLOWED_ORIGINS),
+    cors_credentials=True, max_http_buffer_size=65536,
 )
+log = logging.getLogger(__name__)
+key_id: str | None = None
 
 
 @sio.event
 async def connect(sid, environ, auth):
+    scope = environ.get("asgi.scope", {})
+    if scope.get("scheme") not in ("wss", "https") and not (
+        ALLOW_LOCAL_HTTP and (scope.get("client") or (None,))[0] in ("127.0.0.1", "::1")
+        and environ.get("HTTP_HOST", "").split(":")[0] in ("localhost", "127.0.0.1")
+    ):
+        return False
+    if not isinstance(auth, dict) or not key_id:
+        return False
+    version = auth.get("protocol_version")
+    if type(version) is not int or version != 1:
+        return False
     identity = await authenticate_connection(environ, auth)
-
     if identity is None:
         return False
+    uid, session_id = identity
+    if auth.get("account", str(uid)) != str(uid):
+        return False
+    try:
+        async with AsyncSessionLocal() as db:
+            session = await authenticated(db, session_id, "chat:read")
+            box = Mailbox(session.device_id, session.device_generation)
+    except Rejected:
+        return False
+    await sio.save_session(sid, dict(user_id=str(uid), session_id=str(session_id), box=box))
+    await sio.enter_room(sid, f"user:{uid}")
+    connections.online[box][sid] = session_id
+    connections.wake.set()
 
-    user_id, session_id = identity
-
-    await sio.save_session(
-        sid,
-        {
-            "user_id": str(user_id),
-            "session_id": str(session_id),
-        },
-    )
-
-    await sio.enter_room(
-        sid,
-        f"user:{user_id}",
-    )
-
-    print(f"Connection established: {sid}, user: {user_id}")
 
 @sio.event
 async def disconnect(sid, reason):
-    print(f"Connection closed: {sid}, reason: {reason}")
+    await connections.detach(sid)
 
 
 @sio.on("conversation:send")
 async def send_conversation_event(sid, data):
-    identity = await sio.get_session(sid)
-
-    user_id = UUID(identity["user_id"])
-    session_id = UUID(identity["session_id"])
-
-    if not await validate_connection_session(
-        user_id,
-        session_id,
-    ):
-        await sio.disconnect(sid)
-        return {"ok": False, "error": "unauthorized"}
-
+    if not isinstance(data, dict) or "envelope" not in data or "content" in data:
+        return dict(ok=False, error="protocol_upgrade_required")
     try:
-        if not isinstance(data, dict):
-            raise ValueError
-
-        message = Message(
-            client_message_id=data["client_message_id"],
-            conversation_id=data["conversation_id"],
-            sender_id=user_id,
-            type=data.get("type", "text"),
-            content=data["content"],
-        )
-
-        conversation_id = message.conversation_id
-
-    except (KeyError, ValueError, ValidationError):
-        return {"ok": False, "error": "invalid_payload"}
-
-    try:
-        async with AsyncSessionLocal() as db:
-            recipient_ids = await get_conversation_recipient_ids(
-                db,
-                conversation_id,
-                user_id,
-            )
-
-    except ConversationAccessDeniedError:
-        return {"ok": False, "error": "access_denied"}
-
-    try:
-        acceptance = message_service.accept(
-            message=message,
-            recipient_ids=set(recipient_ids),
-        )
-
-    except MessageIDConflictError:
-        return {
-            "ok": False,
-            "error": "message_id_conflict",
-        }
-
-    message = acceptance.message
-
-    if acceptance.duplicate:
-        return {
-            "ok": True,
-            "duplicate": True,
-            "message_id": str(message.id),
-            "sequence": message.sequence,
-        }
-
-    event_data = message.model_dump(mode="json")
-
-    for recipient_id in recipient_ids:
-        await deliver_to_user(
-            sio,
-            recipient_id,
-            "conversation:event",
-            event_data,
-        )
-
-    return {
-        "ok": True,
-        "duplicate": False,
-        "message_id": str(message.id),
-        "sequence": message.sequence,
-    }
+        request = Send.model_validate(data)
+        if request.envelope.key_id != key_id:
+            raise Rejected("unknown_key")
+        identity = await sio.get_session(sid)
+        record, duplicate = await accept(UUID(identity["session_id"]), request)
+        connections.wake.set()
+        for _ in range(12):
+            if record.accepted:
+                return dict(ok=True, duplicate=duplicate, message_id=str(record.id),
+                            sequence=record.sequence, created_at=record.created_at.isoformat())
+            if record.outbox is None:
+                raise Rejected("cancelled")
+            await asyncio.sleep(.15)
+            async with AsyncSessionLocal() as db:
+                record = await db.get(Acceptance, record.id)
+        return dict(ok=False, error="pending")
+    except ValidationError:
+        return dict(ok=False, error="invalid_payload")
+    except Rejected as error:
+        return dict(ok=False, error=str(error))
+    except (SQLAlchemyError, KeyError):
+        return dict(ok=False, error="unknown")
 
 
 @sio.on("message:ack")
 async def acknowledge_message(sid, data):
-    identity = await sio.get_session(sid)
-
-    user_id = UUID(identity["user_id"])
-    session_id = UUID(identity["session_id"])
-
-    if not await validate_connection_session(
-        user_id,
-        session_id,
-    ):
-        await sio.disconnect(sid)
-        return {"ok": False, "error": "unauthorized"}
-
     try:
-        if not isinstance(data, dict):
-            raise ValueError
-
-        message_id = UUID(data["message_id"])
-
-    except (KeyError, ValueError, TypeError, AttributeError):
-        return {"ok": False, "error": "invalid_payload"}
-
-    receipt = receipt_manager.get(message_id)
-
-    if receipt is None or user_id not in receipt.recipient_ids:
-        return {
-            "ok": False,
-            "error": "receipt_not_available",
-        }
-
-    updated = receipt_manager.acknowledge(
-        message_id,
-        user_id,
-    )
-
-    if updated:
-        event_data = {
-            "message_id": str(message_id),
-            "conversation_id": str(receipt.conversation_id),
-            "recipient_id": str(user_id),
-            "delivered_at": receipt.delivered_at[
-                user_id
-            ].isoformat(),
-        }
-
-        await deliver_to_user(
-            sio,
-            receipt.sender_id,
-            "message:delivered",
-            event_data,
-        )
-
-    return {
-        "ok": True,
-        "duplicate": not updated,
-    }
+        ack = Confirmation.model_validate(data)
+        identity = await sio.get_session(sid)
+        duplicate, sender, receipt = await confirm(UUID(identity["session_id"]), ack)
+    except ValidationError:
+        return dict(ok=False, error="invalid_payload")
+    except Rejected as error:
+        return dict(ok=False, error=str(error))
+    except (SQLAlchemyError, KeyError):
+        return dict(ok=False, error="unknown")
+    msg = connections.inflight.pop((identity["box"], ack.message_id), None)
+    if msg and not msg.is_acked:
+        try:
+            await msg.ack_sync(timeout=2)
+        except (BrokerError, TimeoutError, OSError) as error:
+            log.warning("ACK recovery %s %s", ack.message_id, type(error).__name__)
+    connections.wake.set()
+    if receipt:
+        await deliver_to_user(sio, sender, "message:delivered", receipt)
+    return dict(ok=True, duplicate=duplicate)
