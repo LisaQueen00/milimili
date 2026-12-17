@@ -1,148 +1,102 @@
-# milimili 客户端构建指南
+# 客户端构建与安装
 
-milimili 使用 React、TypeScript 和 Tauri 2 构建跨平台客户端。客户端与 Server 独立部署，用户可以自行选择服务器。
+选择 [Web](#web)、[macOS](#macos)、[Windows](#windows) 或 [iOS](#ios)。构建无需启动 Backend，登录和收发测试需要[兼容的 Server](server-deployment.md)。
 
-## 1. 通用准备
+## 通用准备
 
-- Git
-- Node.js
-- pnpm
-- 已运行的 milimili Server
-
-获取项目源码后，进入前端目录并安装依赖：
+从仓库根目录进入 `frontend/`，以下命令均在该目录执行。使用兼容锁文件的 pnpm 和 Node.js。可选用 Node.js 26 和 pnpm 12。项目未固定这两个工具的精确版本。
 
 ```bash
 cd frontend
 pnpm install --frozen-lockfile
 ```
 
-远程 Server 地址应使用 HTTPS。本机开发环境允许通过 localhost 或 127.0.0.1 使用 HTTP。
+原生客户端还需要 Rust 1.92 或更高版本和 Cargo。`pnpm tauri` 调用项目依赖中的 Tauri 2 CLI。[Tauri 配置](../frontend/src-tauri/tauri.conf.json)在开发时启动 Vite，构建时自动执行 `pnpm build` 并读取 `dist/`。
 
-## 2. Web 客户端
+| 目标 | 方式 | 产物或行为 |
+| --- | --- | --- |
+| 开发运行 | `pnpm dev` 或桌面端 `pnpm tauri dev` | 使用本地 Vite，固定端口 5173，二者不要同时启动 |
+| Web 生产构建 | `pnpm build` | TypeScript 检查和 Vite 静态产物 |
+| 原生 Debug 构建 | 下方带 `--debug` 的命令 | 本地调试、真机安装或独立可执行文件 |
+| 原生 Release 构建 | 桌面端使用下方命令去掉 `--debug` | Tauri 的优化构建路径，本文未验证正式发行产物 |
+| 打包与分发 | macOS 示例生成 `.app`，Windows 示例跳过安装包 | 正式签名、公证、安装器和应用商店发布不在本文验证范围内 |
 
-启动前端开发服务器：
+## Web
+
+本机开发使用 `http://localhost:8000` 作为默认 Server。运行后打开 `http://localhost:5173`。
 
 ```bash
 pnpm dev
 ```
 
-需要跨域访问独立 Server 时，可以使用 Bearer 鉴权模式：
+默认使用 Cookie。需要使用 Bearer 时，可在启动前设置环境变量。浏览器中的 Bearer Token 仅保存在内存，刷新页面后需重新登录。两种模式都受浏览器跨域策略限制。
 
 ```bash
 VITE_AUTH_MODE=bearer pnpm dev
 ```
 
-在 PowerShell 中：
+PowerShell 等效命令如下。
 
 ```powershell
 $env:VITE_AUTH_MODE = "bearer"
 pnpm dev
 ```
 
-Web 客户端仍受浏览器跨域策略限制，Server 需配置相应的允许来源。
+构建并本地预览静态文件时，在新终端进入 `frontend/` 后执行以下命令。
 
-## 3. macOS 客户端
+```bash
+pnpm build
+pnpm preview
+```
 
-### 环境依赖
+使用终端显示的预览地址。要测试登录，将该来源加入测试 Server 的 `ALLOWED_ORIGINS`。正式 Web 部署将 `dist/` 内容发布到 HTTPS 站点，另行配置 API 入口。`VITE_API_BASE_URL` 可在启动或构建前设置默认地址。`VITE_*` 值对客户端可见，禁止放入凭证。
 
-- Xcode Command Line Tools
-- Rust 和 Cargo
+## macOS
 
-构建应用：
+在 Mac 上安装 Xcode Command Line Tools 和 Rust 工具链。生成并打开 Debug 应用。
 
 ```bash
 pnpm tauri build --debug --bundles app
-```
-
-启动应用：
-
-```bash
 open src-tauri/target/debug/bundle/macos/milimili.app
 ```
 
-## 4. Windows 客户端
+可将生成的 `milimili.app` 复制到本机应用目录。开发构建未提供面向其他用户的发行签名与公证保证。
 
-### 环境依赖
+## Windows
 
-- Rust MSVC 工具链
-- Microsoft C++ Build Tools
-- Microsoft Edge WebView2 Runtime
-
-构建独立程序：
+在 Windows 上安装 Rust MSVC 工具链、Microsoft C++ Build Tools 和 Microsoft Edge WebView2 Runtime。使用 PowerShell 构建并运行独立程序。
 
 ```powershell
 pnpm tauri build --debug --no-bundle
-```
-
-启动程序：
-
-```powershell
 .\src-tauri\target\debug\app.exe
 ```
 
-实际输出路径以构建日志为准。
+`app.exe` 来自 [Cargo 包名](../frontend/src-tauri/Cargo.toml)。`--no-bundle` 不生成安装器。若设置了自定义 Cargo 输出目录或编译目标，以构建日志为准。
 
-## 5. iOS 客户端
+## iOS
 
-### 环境依赖
-
-- macOS
-- 完整 Xcode 和 iOS SDK
-- Rust iOS 编译目标
-- CocoaPods
-- XcodeGen
-- Apple 开发者签名账号
-
-安装 Rust 真机编译目标：
+在 Mac 上准备完整 Xcode、iOS SDK、CocoaPods、XcodeGen 和 Apple 开发签名账号。在 Xcode 中登录开发账号，连接并信任 iPhone，开启设备的开发者模式。
 
 ```bash
 rustup target add aarch64-apple-ios
-```
-
-在 Xcode 中登录 Apple Account，连接 iPhone，并在设备上开启开发者模式。
-
-通过本地环境变量指定开发团队：
-
-```bash
-export APPLE_DEVELOPMENT_TEAM="YOUR_TEAM_ID"
-```
-
-构建并打开 Xcode：
-
-```bash
 pnpm tauri ios build --debug --open
 ```
 
-在 Xcode 中选中对应的 iPhone，完成自动签名配置并运行应用。
+1. 在 Xcode 中选中应用 Target，在 Signing & Capabilities 选择本地 Team 并启用自动签名。若命令行构建需要先选择团队，可在本机 Shell 设置 `APPLE_DEVELOPMENT_TEAM` 后重试。
+2. 选择已连接的 iPhone，执行 Run，确认应用安装并打开。Personal Team 签名可能需要定期续签。
+3. 在手机上填写设备可访问且证书受信任的 HTTPS 地址。手机上的 `localhost` 指向手机自身。
 
-使用免费 Personal Team 时，开发签名的有效期有限，需要定期重新签名安装。
+个人签名设置、证书和私钥不应提交到仓库。iOS 挂起时实时连接可能中断，重新连接后可补收有效积压。目前没有 APNs 后台推送。
 
-个人签名配置、证书及私钥不得提交至项目仓库。
+## 连接与升级
 
-## 6. 客户端连接
+- **地址。** 在登录页填写 Server 根地址，例如 `https://im.example.com`。不接受用户名、密码、子路径、查询参数或片段。已保存的地址优先于构建默认值。仅 `localhost` 和 `127.0.0.1` 支持 HTTP，且需开启[本机开发配置](server-deployment.md#本机开发)。
+- **凭证。** 原生客户端使用 Bearer Session，按 Server 通过 Apple Keychain 或 Windows 凭据管理器保存 Token。客户端在安全上下文中获取部署共享密钥并导入 Web Crypto，聊天密钥仅驻留内存。
+- **兼容性。** 使用支持加密信封协议版本 `1` 的客户端和 Server。由旧明文版本升级时保留应用数据、原浏览器配置和站点来源，重新登录。旧版未确认发送记录保留，不自动重发。设备时间偏差可能使 UUIDv7 请求被拒绝，首次请求须在生成后 30 天内且不能超前超过 5 分钟。
+- **本地数据。** 历史按 Server 和账号保存在本地。隐藏会话保留记录，清除记录不会触发云端恢复。主动退出最后一个有效 Session 会停用当前设备代次，测试离线补收时应断网而非退出。
 
-启动客户端后，在登录界面配置 Server 地址并登录。
+## 安装后检查
 
-原生客户端采用 Bearer Session 鉴权，并使用操作系统提供的安全凭证存储机制。
-
-聊天记录存储在客户端本地。
-
-## 7. 当前能力边界
-
-- 移动端进入后台后，实时连接可能因系统挂起而中断。
-- M6.4 使用两级持久化信箱。待投递期限为服务端首次接受后 30 天，长期未活跃的设备在 90 天停用。
-- 正常断线或挂起不退出设备。主动退出最后一个有效会话会取消本代次积压。新设备不下载已完成分发的历史。
-- 旧 Session 升级后重新登录。保留原浏览器配置和本地存储，旧版不确定记录需用户确认后才能重发。
-- Web 和 Tauri WebView 都要求安全上下文及 Web Crypto。登录后获取共享密钥到内存，失败时检查 HTTPS、系统时间和 Server 配置后重试。
-- 客户端使用 UUIDv7 格式的 client_message_id。请校准设备时间，首次请求超过 30 天或超前 5 分钟将被拒绝。
-- 等待容量时保留原始加密信封。已接受表示用户信箱交接完成，已送达表示收件用户至少一台设备可靠保存。
-- 本地屏蔽只取消本设备副本，不产生送达回执。
-- 原生系统通知基于客户端实际接收到的消息，不包含 APNs 等远程推送机制。
-- 本文描述的是开发测试构建流程，暂不涵盖应用商店发布、正式发行签名及安装包分发流程。
-## 8. 跨端验收
-
-1. 使用隔离 HTTPS/WSS Server，在 Windows 和 iPhone 真机各登录测试账户。验证首次登录、关闭重开及凭证恢复。
-2. 互发含中文和 emoji 的私聊及群聊。确认气泡、搜索、预览、未读和通知均正确。
-3. 让一端断网或挂起，另一端发送多条消息。恢复后检查顺序、无重复显示及送达标志。
-4. 同账户再登录另一设备，检查发送者同步、单设备退出、撤销和切换 Server 后的数据隔离。
-5. 检查清除历史不会触发云端恢复。保留主题与通知偏好，禁止将密钥、Token 或聊天正文复制到调试报告。
+1. 使用两个测试账号互发含中文和 emoji 的私聊、群聊，核对预览、搜索、未读和送达回执。
+2. 断网或挂起一端，另一端发送多条消息。恢复后检查排序和重复显示。屏蔽时确认该设备不产生送达回执。
+3. 同账号登录另一设备，验证发送者同步、应用重启后的凭证恢复、撤销与切换 Server 后的数据隔离。故障记录中不要包含聊天正文、密钥或 Token。

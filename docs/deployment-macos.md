@@ -1,32 +1,31 @@
-# milimili Server macOS 常驻部署指南
+# macOS 常驻部署
 
-## 1. 前置条件
+在 macOS / Apple Silicon 上，系统级 LaunchDaemon 以普通用户身份运行原生 Python Backend。PostgreSQL 和 NATS 由容器运行环境管理。两者启动顺序相互独立。
 
-已经按照 [Server 源码部署指南](server-deployment.md)
-完成依赖安装、数据库初始化及本地启动验证。
+## 部署前检查
 
-本文使用 macOS 原生 launchd 管理 milimili Server，
-使其能够脱离终端独立运行，并支持自动启动和异常恢复。
+先完成[服务端首次部署](server-deployment.md#首次部署)及前台验证，再停止前台 Backend，保留两个容器运行。以下命令从实际运行目录执行。每个实例都需要独立的目录、虚拟环境、日志、LaunchDaemon Label 和 plist 文件。
 
-## 2. 创建日志目录
+| 示例 | Compose 项目 | PostgreSQL / NATS / Backend 端口 | 密钥目录 |
+| --- | --- | --- | --- |
+| 正式 | `milimili-prod` | 5432 / 4222 / 8080 | `~/.milimili-prod/secrets` |
+| 开发 | `milimili-dev` | 55464 / 44264 / 8000 | `~/.milimili-dev/secrets` |
 
-进入正式部署目录：
+每套实例使用不同的数据库密码、NATS Token、数据卷和密钥。已有实例保留原项目名。`CHAT_KEY_FILE` 使用展开后的绝对路径。以服务运行用户检查目录、用户组、Python 和日志写入权限。
 
 ```bash
+pwd
+whoami
+id -gn
+test -x backend/.venv/bin/python
 mkdir -p logs
+chmod 700 logs
+test -w logs
 ```
 
-日志目录应允许运行 Server 的用户写入。
+## 配置 LaunchDaemon
 
-## 3. 创建 LaunchDaemon
-
-创建系统服务配置文件：
-
-```bash
-sudo vim /Library/LaunchDaemons/local.milimili.server.plist
-```
-
-写入以下内容：
+首次创建 `/Library/LaunchDaemons/local.milimili.server.plist`。可用 `sudoedit /Library/LaunchDaemons/local.milimili.server.plist` 编辑。把 `YOUR_DEPLOYMENT_DIR` 全部替换为运行目录绝对路径，替换 `YOUR_USERNAME`、实际用户组及监听端口。不要使用 root 运行 Backend。
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -78,144 +77,64 @@ sudo vim /Library/LaunchDaemons/local.milimili.server.plist
 </plist>
 ```
 
-必须手动替换以下配置：
+launchd 直接执行虚拟环境的 Python，不依赖交互式 Shell 的 PATH。运行用户必须能访问源码、`backend/.env`、密钥文件和所有父目录。不要把 Token 或密钥写入 plist。
 
-- YOUR_USERNAME：实际运行 Server 的 macOS 用户。
-- YOUR_DEPLOYMENT_DIR：正式部署目录的绝对路径。
-- GroupName：运行用户所属的实际用户组。
-- 8080：根据实际需要选择 Server 监听端口。
-
-可以使用以下命令确认相关信息：
+## 注册和验证
 
 ```bash
-whoami
-id -gn
-pwd
+plist=/Library/LaunchDaemons/local.milimili.server.plist
+sudo chown root:wheel "$plist"
+sudo chmod 644 "$plist"
+sudo plutil -lint "$plist"
 ```
 
-不要使用 root 用户运行 milimili Server。
-
-## 4. 注册并启动服务
-
-如果此前通过终端手动启动了 Server，
-先停止该前台进程，避免端口冲突。
-
-设置配置文件权限：
+仅在检查返回 `OK` 且同名服务尚未注册时加载。
 
 ```bash
-sudo chown root:wheel \
-    /Library/LaunchDaemons/local.milimili.server.plist
-
-sudo chmod 644 \
-    /Library/LaunchDaemons/local.milimili.server.plist
-
-sudo plutil -lint \
-    /Library/LaunchDaemons/local.milimili.server.plist
-```
-
-确认配置检查返回 OK 后，注册服务：
-
-```bash
-sudo launchctl bootstrap system \
-    /Library/LaunchDaemons/local.milimili.server.plist
-```
-
-## 5. 验证服务
-
-```bash
-sudo launchctl list | grep local.milimili.server
-
-curl http://127.0.0.1:8080/
-```
-
-预期返回：
-
-```json
-{"message":"Hello from milimili!"}
-```
-
-## 6. 日常服务管理
-
-### 查看服务详情
-
-```bash
+sudo launchctl bootstrap system /Library/LaunchDaemons/local.milimili.server.plist
 sudo launchctl print system/local.milimili.server
+curl -fsS http://127.0.0.1:8080/
 ```
 
-### 重启服务
+确认 `state = running` 且进程没有反复退出。继续完成[业务冒烟测试](server-deployment.md#6-验证服务)。
+
+## 服务管理
+
+以下操作按需单独执行。重启会中断现有连接。`KeepAlive` 会重新拉起退出的进程，维护时用 `bootout` 将服务从当前系统域卸载。
+
+| 任务 | 命令 |
+| --- | --- |
+| 查看状态和上次退出信息 | `sudo launchctl print system/local.milimili.server` |
+| 重启已加载的进程 | `sudo launchctl kickstart -k system/local.milimili.server` |
+| 停止并卸载 | `sudo launchctl bootout system/local.milimili.server` |
+| 重新加载并启动 | `sudo launchctl bootstrap system /Library/LaunchDaemons/local.milimili.server.plist` |
+| 查看近期日志 | `tail -n 100 logs/server.log logs/server-error.log` |
+| 跟踪错误 | `tail -f logs/server-error.log` |
+
+修改 plist 后先校验，再卸载并重新加载。只重启进程不会重新读取 plist。示例未配置日志轮转，需监控日志大小和磁盘空间。
+
+## 升级常驻实例
+
+1. 记录当前版本、运行目录、Label 和卷名，检查[数据库预备份](server-deployment.md#备份与恢复)。通知停写后执行上表的停止并卸载命令，确认服务已卸载，端口不再监听。
+2. 完成停写后的最终备份。已有信箱时协调保存 PostgreSQL、JetStream 和原密钥。维护期间避免重启主机，以免系统再次加载 plist。
+3. 按[版本升级](server-deployment.md#版本升级)更新实际运行目录、核对原 Compose 项目和依赖服务。切回运行用户，在 `backend/` 同步锁定依赖、迁移数据库、初始化或验证密钥。不要并行启动前台 Backend。
+4. 确认虚拟环境路径、密钥权限和日志目录仍有效，重新加载 LaunchDaemon。检查状态、日志及原有积压的补收，完成双向通信和回执测试后恢复写入。
+
+## 主机重启与故障定位
+
+Compose 设置 `restart: unless-stopped`。容器恢复依赖运行环境就绪，手动停止的容器可能需要单独启动。在已验证的 Kiri 配置中，容器运行环境由用户级 LaunchAgent 启动，重启后可能需要先登录 macOS。无人登录的完整冷启动尚未验证。
+
+在运行目录核查容器和项目卷。
 
 ```bash
-sudo launchctl kickstart -k system/local.milimili.server
+cd infrastructure
+docker compose -p milimili-prod ps
+docker volume ls --filter label=com.docker.compose.project=milimili-prod
+docker compose -p milimili-prod exec -T postgres pg_isready -U milimili -d milimili
 ```
 
-### 停止并卸载服务
+若 Backend 先于数据库启动，密钥校验可能失败。确认数据库就绪后检查 launchd 是否已重新拉起进程。HTTP 正常但消息滞留时检查 NATS、原卷和 Backend 恢复告警。重启验证应包含停机前测试消息的补收与去重。
 
-```bash
-sudo launchctl bootout system/local.milimili.server
-```
+## 可选公网入口
 
-### 重新加载服务
-
-```bash
-sudo launchctl bootstrap system \
-    /Library/LaunchDaemons/local.milimili.server.plist
-```
-
-### 查看日志
-
-在正式部署目录执行：
-
-```bash
-tail -n 100 logs/server.log
-tail -n 100 logs/server-error.log
-```
-
-持续查看错误日志：
-
-```bash
-tail -f logs/server-error.log
-```
-
-## 7. 数据库与信箱自动恢复
-
-项目提供的 PostgreSQL 和 NATS Compose 配置使用：
-
-```yaml
-restart: unless-stopped
-```
-
-数据库容器的自动恢复依赖容器运行环境正常启动。
-
-在已验证的 macOS + Kiri 环境中：
-
-- milimili Server 通过 LaunchDaemon 自动启动。
-- Kiri 通过用户级 LaunchAgent 自动启动。
-- PostgreSQL 和 NATS 随容器运行环境恢复。
-
-如果 Kiri 依赖用户登录，则系统重启后需要先登录 macOS，
-才能恢复完整的数据库及 IM 业务能力。
-
-当前版本未验证无需用户登录的无人值守冷启动。
-
-## 8. 重启验收
-
-重启设备并完成必要的用户登录后，检查：
-
-- milimili Server 是否自动启动。
-- 容器运行环境是否正常。
-- PostgreSQL 和 NATS 是否自动恢复，原有两个卷是否仍在使用。
-- HTTP API 是否正常。
-- 用户登录及 Socket.IO 连接是否正常。
-
-仅访问根路由不足以证明数据库及业务功能已恢复。
-
-## 9. 注意事项
-
-- 正式运行目录应独立于开发目录。
-- 使用已安装的 Python 虚拟环境直接启动 Server。
-- 当前版本使用单 Worker。
-- 更新代码或配置后，根据需要重启服务。
-- 当前日志配置尚未包含自动日志轮转，应定期检查日志大小。
-- Server 重启后需重连，验证停机前积压的测试消息能继续送达且不重复显示。
-- LaunchDaemon 运行用户必须有权限访问 CHAT_KEY_FILE 及其父目录。不要在 plist 中写入密钥或 Token。
-- 启动前按 [Server 部署指南](server-deployment.md) 完成迁移及密钥备份。数据库不可用时启动校验可能失败，检查恢复日志及单 Worker 进程状态。
+可使用 Cloudflare Tunnel 将专用 HTTPS 主机名转发到本机 `http://127.0.0.1:8080`，也可使用其他支持 WSS 的反向代理。遵循[网络入口要求](server-deployment.md#5-配置网络入口)，确认代理传递原始协议、Origin 和 WebSocket 升级请求。仅发布 Backend 入口，不发布数据库或 NATS。分别验证公网登录和实时收发。
