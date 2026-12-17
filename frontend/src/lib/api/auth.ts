@@ -5,7 +5,7 @@ import {
   clearSessionToken,
 } from '../auth/session'
 
-import { getClientDevice } from '../platform/device'
+import { getClientDevice, installationId } from '../platform/device'
 
 export interface AuthUser {
   id: string
@@ -36,6 +36,7 @@ export async function login(
     body: JSON.stringify({
       ...data,
       ...getClientDevice(),
+      installation_id: await installationId(),
       auth_mode: authMode,
     }),
   })

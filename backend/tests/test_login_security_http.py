@@ -1,3 +1,4 @@
+from uuid import uuid4
 import getpass
 import secrets
 
@@ -9,17 +10,14 @@ from main import app
 ORIGIN = "http://localhost:5173"
 
 
-def main():
-    admin_password = getpass.getpass(
-        "Administrator password: "
-    )
-
+def main(admin_password: str) -> None:
     with TestClient(app) as client:
         # 1. 不存在的用户名
         response = client.post(
             "/auth/login",
             headers={"Origin": ORIGIN},
             json={
+                "installation_id": str(uuid4()),
                 "username": f"unknown_{secrets.token_hex(6)}",
                 "password": "invalid-password",
             },
@@ -33,6 +31,7 @@ def main():
             "/auth/login",
             headers={"Origin": ORIGIN},
             json={
+                "installation_id": str(uuid4()),
                 "username": "administrator",
                 "password": "definitely-not-the-real-password",
             },
@@ -46,6 +45,7 @@ def main():
             "/auth/login",
             headers={"Origin": ORIGIN},
             json={
+                "installation_id": str(uuid4()),
                 "username": "administrator",
                 "password": admin_password,
             },
@@ -87,4 +87,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(getpass.getpass("Administrator password: "))

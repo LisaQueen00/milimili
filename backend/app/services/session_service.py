@@ -1,4 +1,6 @@
 import uuid
+
+from app.services.device_service import bind_device, current_device
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,13 +21,23 @@ async def create_session(
     db: AsyncSession,
     user_id: uuid.UUID,
     client_type: str,
+    installation_id: uuid.UUID | None,
+    management: bool = False,
     device_name: str | None = None,
     user_agent: str | None = None,
 ) -> tuple[str, Session]:
     token = generate_session_token()
     now = datetime.now(timezone.utc)
 
+    if management == (installation_id is not None):
+        raise ValueError("Invalid session purpose")
+    device = None
+    if installation_id is not None:
+        device = await bind_device(db, user_id, installation_id, client_type, device_name)
     login_session = Session(
+        device_id=device.id if device else None,
+        device_generation=device.generation if device else None,
+        management=management,
         user_id=user_id,
         token_hash=hash_session_token(token),
         client_type=client_type,
@@ -54,7 +66,10 @@ async def get_session_by_token(
         Session.expires_at > now,
     )
 
-    return await db.scalar(statement)
+    session = await db.scalar(statement)
+    if session and not session.management and not await current_device(db, session):
+        return None
+    return session
 
 
 SESSION_TOUCH_INTERVAL = timedelta(hours=1)

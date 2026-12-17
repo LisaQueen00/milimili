@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 import getpass
 import json
@@ -53,7 +54,7 @@ def login(username, password):
     status, _, headers = request(
         "POST",
         "/auth/login",
-        {"username": username, "password": password},
+        {"installation_id": str(uuid4()), "username": username, "password": password},
     )
 
     if status != 200:

@@ -1,7 +1,7 @@
 import { clearConversationHistory } from '../../lib/storage/history'
 import {
   loadUnread,
-  addUnread,
+
   markConversationRead,
 } from '../../lib/storage/unread'
 import type { UnreadStore } from './unread'
@@ -10,20 +10,22 @@ import { liveQuery } from 'dexie'
 import { socket } from '../../lib/realtime/socket'
 
 import {
-  sendMessage,
+
   acknowledgeMessage,
 } from '../../lib/realtime/messages'
 
 import { MilimiliDatabase } from '../../lib/storage/database'
-import { loadPreference } from '../../lib/storage/preferences'
+import { persist } from '../../lib/storage/inbox'
+import { syncReceipts, transmit } from '../../lib/storage/transmit'
+import { clientId, encrypt, decrypt } from '../../lib/crypto/envelope'
 import {
-  saveMessage,
+
   loadMessages,
 } from '../../lib/storage/messages'
 import {
   saveOutgoing,
   loadOutgoing,
-  removeOutgoing,
+
 } from '../../lib/storage/outgoing'
 import {
   saveDelivery,
@@ -32,7 +34,7 @@ import {
 
 import type { MessageStore } from './messageStore'
 import type {
-  Message,
+  Message, EncryptedEvent,
   OutgoingMessage,
   SendMessagePayload,
   DeliveryStore,
@@ -125,99 +127,37 @@ export function useMessages(
         setDeliveries(snapshot.deliveries)
         setUnread(snapshot.unread)
       },
-      error(error: unknown) {
+      error() {
         if (storage.current !== context) return
 
         context.ready = false
 
-        console.error('Local database error:', error)
+        console.error('Local database error')
         setStorageError('无法读取本地聊天记录')
       },
     })
 
-    async function onMessage(message: Message) {
+    async function onMessage(event: EncryptedEvent) {
       try {
         await initialization
-
-        if (storage.current !== context) return
-
-        let shouldNotify = false
-
-        const accepted = await db.transaction(
-          'rw',
-          [db.messages, db.outgoing, db.preferences],
-          async () => {
-            const mine = message.sender_id === currentUserId
-
-            if (!mine) {
-              const blocked = await loadPreference<
-                Record<string, boolean>
-              >(db, 'blocked', {})
-
-              if (blocked[message.sender_id]) {
-                return false
-              }
-            }
-
-            const existing = await db.messages.get(message.id)
-
-            await saveMessage(db, message)
-
-            const viewing =
-              activeConversation.current === message.conversation_id &&
-              document.visibilityState === 'visible' &&
-              document.hasFocus()
-
-            if (
-              !existing &&
-              message.sender_id !== currentUserId &&
-              !viewing
-            ) {
-              await addUnread(db, message.conversation_id)
-              shouldNotify = true
-            }
-
-            if (message.sender_id === currentUserId) {
-              await removeOutgoing(
-                db,
-                message.client_message_id,
-              )
-            }
-
-            return true
-          },
-        )
-
-        if (!accepted || storage.current !== context) return
-
-        if (shouldNotify) {
+        if (!isActive(context)) return
+        const message = await decrypt(currentUserId, event)
+        if (!isActive(context)) return
+        const viewing = activeConversation.current === message.conversation_id &&
+          document.visibilityState === 'visible' && document.hasFocus()
+        const saved = await persist(db, currentUserId, message, viewing)
+        if (!isActive(context)) return
+        if (saved.notify) {
           try {
             notificationHandler.current?.(message)
-          } catch (error) {
-            console.warn('Message notification failed:', error)
+          } catch {
+            console.warn('Message notification failed')
           }
         }
-      } catch (error) {
-        if (storage.current === context) {
-          console.error('Message storage failed:', error)
-          setStorageError('消息保存失败')
-        }
-
-        return
-      }
-
-      if (storage.current !== context) return
-
-      if (message.sender_id !== currentUserId) {
-        try {
-          const result = await acknowledgeMessage(message.id)
-
-          if (!result.ok) {
-            console.warn('Message ACK rejected:', result.error)
-          }
-        } catch (error) {
-          console.warn('Message ACK failed:', error)
-        }
+        const ack = await acknowledgeMessage(message.id, saved.outcome)
+        if (!ack.ok && isActive(context)) setStorageError('消息确认未完成，请检查连接')
+      } catch {
+        if (isActive(context)) setStorageError('消息解密、保存或确认失败，将等待重新投递')
       }
     }
 
@@ -228,14 +168,51 @@ export function useMessages(
         if (storage.current !== context) return
 
         await saveDelivery(db, event)
-      } catch (error) {
+      } catch {
         if (storage.current === context) {
-          console.error('Delivery storage failed:', error)
+          console.error('Delivery storage failed')
           setStorageError('送达回执保存失败')
         }
       }
     }
 
+    let busy = false
+    async function resume() {
+      if (busy || !socket.connected || !isActive(context)) return
+      busy = true
+      try {
+        await initialization
+        const items = await db.outgoing.where('status').anyOf('unknown', 'sending')
+          .filter(item => !!item.envelope && (item.retryAt ?? 0) <= Date.now()).limit(8).toArray()
+        for (const item of items) {
+          if (!isActive(context) || !socket.connected) break
+          await transmit(db, currentUserId, item, () => isActive(context))
+        }
+      } catch {
+        if (isActive(context)) setStorageError('待发消息恢复失败')
+      } finally {
+        busy = false
+      }
+    }
+
+    async function recover() {
+      void resume()
+      try {
+        await initialization
+        const ids = await db.messages.filter(m => !!m.reliable && m.sender_id === currentUserId &&
+          Date.parse(m.created_at) > Date.now() - 37 * 86400000).primaryKeys()
+        for (let i = 0; i < ids.length && isActive(context); i += 100) {
+          await syncReceipts(db, ids.slice(i, i + 100), () => isActive(context))
+        }
+        if (isActive(context)) await db.processed.where('until').below(Date.now()).delete()
+      } catch {
+        if (isActive(context)) setStorageError('送达状态同步失败，请重新连接')
+      }
+    }
+
+    const timer = window.setInterval(resume, 3000)
+    socket.on('connect', recover)
+    if (socket.connected) void recover()
     socket.on('conversation:event', onMessage)
     socket.on('message:delivered', onDelivered)
 
@@ -246,63 +223,12 @@ export function useMessages(
       socket.off('conversation:event', onMessage)
       socket.off('message:delivered', onDelivered)
 
+      socket.off('connect', recover)
+      window.clearInterval(timer)
       subscription.unsubscribe()
       db.close()
     }
   }, [currentUserId])
-
-  async function transmit(
-    context: StorageContext,
-    payload: SendMessagePayload,
-  ) {
-    const { db } = context
-    const key = payload.client_message_id
-
-    if (!isActive(context)) return
-
-    let changes: Partial<OutgoingMessage>
-
-    try {
-      const result = await sendMessage(payload)
-
-      changes = result.ok
-        ? {
-            status: 'accepted',
-            message_id: result.message_id,
-            error: undefined,
-          }
-        : {
-            status: 'failed',
-            error: result.error,
-          }
-    } catch {
-      changes = {
-        status: 'unknown',
-        error: '未能确认消息发送结果',
-      }
-    }
-
-    if (!isActive(context)) return
-
-    try {
-      await db.transaction('rw', db.outgoing, async () => {
-        const item = await db.outgoing.get(key)
-
-        // 正式消息可能已经到达，发送记录也可能已被清理
-        if (!item || item.status === 'accepted') return
-
-        await saveOutgoing(db, {
-          ...item,
-          ...changes,
-        })
-      })
-    } catch (error) {
-      if (isActive(context)) {
-        console.error('Outgoing storage failed:', error)
-        setStorageError('发送状态保存失败')
-      }
-    }
-  }
 
   async function send(
     conversationId: string,
@@ -313,7 +239,6 @@ export function useMessages(
 
     if (
       !context?.ready ||
-      !socket.connected ||
       !text ||
       text.length > 4096
     ) {
@@ -321,71 +246,47 @@ export function useMessages(
     }
 
     const payload: SendMessagePayload = {
-      client_message_id: crypto.randomUUID(),
+      client_message_id: clientId(),
       conversation_id: conversationId,
       type: 'text',
       content: text,
     }
 
     try {
-      // 先持久化发送记录，再执行网络请求
-      await saveOutgoing(context.db, {
-        payload,
-        status: 'sending',
-        created_at: new Date().toISOString(),
-      })
-    } catch (error) {
-      if (isActive(context)) {
-        console.error('Outgoing storage failed:', error)
-        setStorageError('消息保存失败，尚未发送')
+      const envelope = await encrypt(currentUserId, payload)
+      if (!isActive(context)) return false
+      const item: OutgoingMessage = {
+        payload, envelope, status: socket.connected ? 'sending' : 'unknown',
+        created_at: new Date().toISOString(), retryAt: socket.connected ? Date.now() + 15000 : 0,
       }
-
+      await saveOutgoing(context.db, item)
+      if (isActive(context) && socket.connected) {
+        void transmit(context.db, currentUserId, item, () => isActive(context))
+          .catch(() => { if (isActive(context)) setStorageError('发送状态保存失败') })
+      }
+      return true
+    } catch {
+      if (isActive(context)) setStorageError('消息加密或保存失败，尚未发送')
       return false
     }
-
-    if (!isActive(context)) return false
-
-    void transmit(context, payload)
-
-    return true
   }
 
   async function retry(clientMessageId: string) {
     const context = storage.current
-
     if (!context?.ready || !socket.connected) return
-
-    const { db } = context
-
     try {
-      const payload = await db.transaction(
-        'rw',
-        db.outgoing,
-        async () => {
-          const item = await db.outgoing.get(clientMessageId)
-
-          if (!item || item.status !== 'unknown') {
-            return null
-          }
-
-          await saveOutgoing(db, {
-            ...item,
-            status: 'sending',
-            error: undefined,
-          })
-
-          return item.payload
-        },
-      )
-
-      if (payload && isActive(context)) {
-        void transmit(context, payload)
+      const item = await context.db.outgoing.get(clientMessageId)
+      if (!item || !isActive(context) || item.status !== 'unknown') return
+      if (!item.envelope) {
+        if (window.confirm('升级前发送结果未知，重新发送可能重复。继续吗？') &&
+            await send(item.payload.conversation_id, item.payload.content)) {
+          await context.db.outgoing.delete(clientMessageId)
+        }
+        return
       }
-    } catch (error) {
-      if (isActive(context)) {
-        console.error('Retry storage failed:', error)
-        setStorageError('无法重新发送消息')
-      }
+      await transmit(context.db, currentUserId, item, () => isActive(context))
+    } catch {
+      if (isActive(context)) setStorageError('无法重新发送消息')
     }
   }
 
@@ -403,9 +304,9 @@ export function useMessages(
       )
 
       return isActive(context)
-    } catch (error) {
+    } catch {
       if (isActive(context)) {
-        console.error('History cleanup failed:', error)
+        console.error('History cleanup failed')
         setStorageError('无法清空聊天记录')
       }
 
@@ -419,9 +320,9 @@ export function useMessages(
 
     try {
       await markConversationRead(context.db, conversationId)
-    } catch (error) {
+    } catch {
       if (isActive(context)) {
-        console.error('Unread update failed:', error)
+        console.error('Unread update failed')
         setStorageError('无法更新未读状态')
       }
     }

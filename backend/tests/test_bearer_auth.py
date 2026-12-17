@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 import os
 from getpass import getpass
@@ -12,9 +13,7 @@ BASE_URL = os.getenv(
 ).rstrip("/")
 
 
-async def main():
-    username = input("Username: ")
-    password = getpass("Password: ")
+async def main(username: str, password: str) -> None:
 
     sio = socketio.AsyncClient(reconnection=False)
 
@@ -26,6 +25,7 @@ async def main():
         async with client.post(
             f"{BASE_URL}/auth/login",
             json={
+                "installation_id": str(uuid4()),
                 "username": username,
                 "password": password,
                 "auth_mode": "bearer",
@@ -87,7 +87,7 @@ async def main():
             # 4. Socket.IO Token 鉴权
             await sio.connect(
                 BASE_URL,
-                auth={"token": token},
+                auth={"token": token, "protocol_version": 1},
                 transports=["websocket"],
             )
 
@@ -163,4 +163,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(input("Username: "), getpass("Password: ")))

@@ -1,107 +1,54 @@
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from uuid import UUID
-from collections import OrderedDict
-from time import monotonic
 
-@dataclass
-class MessageReceipt:
-    message_id: UUID
-    sender_id: UUID
-    conversation_id: UUID
-    recipient_ids: set[UUID]
-    delivered_at: dict[UUID, datetime] = field(
-        default_factory=dict
-    )
+from sqlalchemy import select
+
+from app.db.session import AsyncSessionLocal
+from app.messaging.mailbox.cleanup import lock_route, valid_route
+from app.messaging.models import Confirmation
+from app.messaging.service import authenticated, Rejected
+from app.models import Acceptance, Conversation, ConversationMember, Target
 
 
-class ReceiptManager:
-    def __init__(
-        self,
-        ttl: float = 300,
-        max_entries: int = 10000,
-    ):
-        self._ttl = ttl
-        self._max_entries = max_entries
-
-        self._receipts: OrderedDict[
-            UUID, tuple[float, MessageReceipt]
-        ] = OrderedDict()
-
-    def cleanup(self):
-        now = monotonic()
-
-        while self._receipts:
-            key, (created_at, _) = next(
-                iter(self._receipts.items())
-            )
-
-            if now - created_at < self._ttl:
-                break
-
-            del self._receipts[key]
-
-    def register(
-        self,
-        message_id: UUID,
-        sender_id: UUID,
-        conversation_id: UUID,
-        recipient_ids: set[UUID],
-    ) -> MessageReceipt:
-        receipt = MessageReceipt(
-            message_id=message_id,
-            sender_id=sender_id,
-            conversation_id=conversation_id,
-            recipient_ids=set(recipient_ids) - {sender_id},
-        )
-
-        self.cleanup()
-
-        self._receipts[message_id] = (
-            monotonic(),
-            receipt,
-        )
-        self._receipts.move_to_end(message_id)
-
-        while len(self._receipts) > self._max_entries:
-            self._receipts.popitem(last=False)
-
-        return receipt
-
-    def get(
-        self,
-        message_id: UUID,
-    ) -> MessageReceipt | None:
-        self.cleanup()
-
-        record = self._receipts.get(message_id)
-
-        if record is None:
-            return None
-
-        return record[1]
-
-    def acknowledge(
-        self,
-        message_id: UUID,
-        user_id: UUID,
-    ) -> bool:
-        receipt = self.get(message_id)
-
-        if receipt is None:
-            return False
-
-        if user_id not in receipt.recipient_ids:
-            return False
-
-        if user_id in receipt.delivered_at:
-            return False
-
-        receipt.delivered_at[user_id] = datetime.now(
-            timezone.utc
-        )
-
-        return True
+def visible_messages(uid: UUID):
+    return (select(Acceptance.id)
+            .join(Conversation, Conversation.id == Acceptance.conversation_id)
+            .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
+            .where(Acceptance.sender_id == uid, Conversation.status == "active",
+                   ConversationMember.user_id == uid,
+                   ConversationMember.membership_id == Acceptance.sender_membership_id))
 
 
-receipt_manager = ReceiptManager()
+def receipt(message: Acceptance, row: Target) -> dict[str, str]:
+    return dict(message_id=str(message.id), conversation_id=str(message.conversation_id),
+                recipient_id=str(row.user_id), delivered_at=row.delivered_at.isoformat())
+
+
+async def confirm(sid: UUID, ack: Confirmation) -> tuple[bool, UUID, dict[str, str] | None]:
+    async with AsyncSessionLocal.begin() as db:
+        await lock_route(db, ack.message_id)
+        session = await authenticated(db, sid, "chat:read")
+        shared = (Target.message_id == ack.message_id, Target.user_id == session.user_id)
+        parent = await db.scalar(select(Target).where(
+            *shared, Target.device_id.is_(None)).with_for_update())
+        child = await db.scalar(select(Target).where(
+            *shared, Target.device_id == session.device_id,
+            Target.generation == session.device_generation).with_for_update())
+        if not child or not parent or not await valid_route(db, child):
+            raise Rejected("receipt_not_available")
+        record = await db.get(Acceptance, ack.message_id)
+        if child.state in ("done", "discarded_by_local_policy"):
+            expected = "saved" if child.state == "done" else child.state
+            if ack.outcome != expected:
+                raise Rejected("receipt_not_available")
+            return True, record.sender_id, None
+        if child.state != "offered":
+            raise Rejected("receipt_not_available")
+        if ack.outcome == "discarded_by_local_policy":
+            child.state = ack.outcome
+            return False, record.sender_id, None
+        child.state = "done"
+        if record.sender_id != child.user_id and not parent.delivered_at:
+            parent.delivered_at = datetime.now(timezone.utc)
+            return False, record.sender_id, receipt(record, parent)
+        return False, record.sender_id, None

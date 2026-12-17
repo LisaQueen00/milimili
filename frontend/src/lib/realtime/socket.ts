@@ -1,3 +1,4 @@
+import { activeAccount } from '../crypto/envelope'
 import { io } from 'socket.io-client'
 import { isTauri } from '@tauri-apps/api/core'
 
@@ -19,10 +20,10 @@ const webSocket = io(getServerUrl(), {
   auth: (callback) => {
     if (getAuthMode() === 'bearer') {
       callback({
-        token: getSessionToken(),
+        token: getSessionToken(), protocol_version: 1, account: activeAccount(),
       })
     } else {
-      callback({})
+      callback({ protocol_version: 1, account: activeAccount() })
     }
   },
 

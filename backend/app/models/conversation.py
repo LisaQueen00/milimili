@@ -79,6 +79,8 @@ class Conversation(Base):
         default=uuid.uuid4,
     )
 
+    last_sequence: Mapped[int] = mapped_column(server_default="0")
+
     type: Mapped[str] = mapped_column(
         String(16),
         nullable=False,

@@ -75,8 +75,6 @@ export function toMessageViews(
     })
   }
 
-  return views.sort(
-    (a, b) =>
-      Date.parse(a.createdAt) - Date.parse(b.createdAt),
-  )
+  // Confirmed messages already follow the business sequence.
+  return views
 }

@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type {
-  Message,
+  Message, Outcome,
   OutgoingMessage,
   MessageDeliveredEvent,
 } from '../../types/message'
@@ -13,6 +13,7 @@ export interface LocalPreference {
 }
 
 export class MilimiliDatabase extends Dexie {
+  processed!: Table<{ id: string; outcome: Outcome; until: number }, string>
   messages!: Table<Message, string>
   outgoing!: Table<OutgoingMessage, string>
   deliveries!: Table<
@@ -34,6 +35,14 @@ export class MilimiliDatabase extends Dexie {
         '[message_id+recipient_id], message_id, conversation_id',
       preferences:
         'key',
+    })
+    this.version(2).stores({ processed: 'id, until' }).upgrade(async tx => {
+      await tx.table('outgoing').toCollection().modify((item: OutgoingMessage) => {
+        if (!item.envelope && item.status !== 'accepted') {
+          item.status = 'unknown'
+          item.error = '升级前发送结果未知，请确认后重新发送'
+        }
+      })
     })
   }
 }

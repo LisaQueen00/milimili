@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 import secrets
 
@@ -53,6 +54,7 @@ async def main():
                 await allow_login_commit.wait()
 
                 token, _ = await create_session(
+                    installation_id=uuid4(),
                     db=db,
                     user_id=user.id,
                     client_type="web",

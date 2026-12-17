@@ -1,3 +1,4 @@
+from app.services.device_service import disable_devices
 import asyncio
 import uuid
 from sqlalchemy import select, update
@@ -74,9 +75,12 @@ async def disable_user(
         )
 
     user.status = "disabled"
+    from app.messaging.mailbox.cleanup import cancel_user
+    await cancel_user(db, user.id)
 
     now = datetime.now(timezone.utc)
 
+    await disable_devices(db, user.id)
     await db.execute(
         update(Session)
         .where(
@@ -117,6 +121,7 @@ async def reset_member_password(
 
     user.password_hash = new_password_hash
 
+    await disable_devices(db, user.id)
     await db.execute(
         update(Session)
         .where(
@@ -191,6 +196,7 @@ async def assign_user_role(
 
     user.role = new_role
 
+    await disable_devices(db, user.id)
     await db.execute(
         update(Session)
         .where(

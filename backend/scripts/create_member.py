@@ -40,6 +40,7 @@ async def main():
                 "username": admin_username,
                 "password": admin_password,
                 "auth_mode": "bearer",
+                "management": True,
             },
         ) as response:
             if response.status != 200:

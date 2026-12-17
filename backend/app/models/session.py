@@ -24,6 +24,10 @@ class Session(Base):
         index=True,
     )
 
+    device_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("devices.id"), index=True)
+    device_generation: Mapped[int | None]
+    management: Mapped[bool] = mapped_column(default=False, server_default="false")
+
     token_hash: Mapped[bytes] = mapped_column(
         LargeBinary(32),
         unique=True,

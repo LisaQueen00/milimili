@@ -2,6 +2,10 @@ from uuid import UUID
 
 from socketio import AsyncServer
 
+from app.db.session import AsyncSessionLocal
+from app.messaging.receipts import visible_messages
+from app.messaging.service import authenticated, Rejected
+from app.models import Acceptance
 from app.realtime.auth import validate_connection_session
 
 
@@ -29,6 +33,17 @@ async def deliver_to_user(
         ):
             await sio.disconnect(sid)
             continue
+
+        if event == "message:delivered":
+            async with AsyncSessionLocal() as db:
+                try:
+                    session = await authenticated(db, UUID(identity["session_id"]), "chat:read")
+                except Rejected:
+                    continue
+                if not await db.scalar(visible_messages(session.user_id).where(
+                    Acceptance.id == UUID(data["message_id"])
+                )):
+                    continue
 
         await sio.emit(
             event,
