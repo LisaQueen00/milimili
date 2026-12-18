@@ -8,7 +8,7 @@ from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, field_validat
 
 class Envelope(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    protocol_version: Literal[1, 2]
+    protocol_version: Literal[1, 2, 3]
     key_id: str = Field(pattern="^[0-9a-f]{64}$")
     nonce: str = Field(min_length=16, max_length=16)
     ciphertext: str = Field(min_length=24, max_length=43692)
@@ -51,7 +51,7 @@ class Send(BaseModel):
                 or (create and self.revision)
                 or (self.operation in ("message.update", "message.feedback") and not self.revision)
                 or (self.closed and self.operation != "message.update")
-                or (not create and self.envelope.protocol_version != 2)):
+                or (not create and self.envelope.protocol_version == 1)):
             raise ValueError("Invalid message route")
         return self
 

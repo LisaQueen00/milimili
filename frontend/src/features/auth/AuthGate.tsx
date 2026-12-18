@@ -1,3 +1,4 @@
+import { ProtocolError } from '../../lib/crypto/compression'
 import { prepareKey, clearKey } from '../../lib/crypto/envelope'
 import { socket } from '../../lib/realtime/socket'
 import {
@@ -73,7 +74,7 @@ export function AuthGate({ children }: AuthGateProps) {
                     await prepareKey(user.id, controller.signal)
                 } catch (err) {
                     if (err instanceof ApiError && err.status === 401) throw err
-                    if (!cancelled) setState({ status: 'error', reason: '无法获取聊天密钥，请检查服务器连接和安全配置' })
+                    if (!cancelled) setState({ status: 'error', reason: err instanceof ProtocolError ? err.message : '无法获取聊天密钥，请检查服务器连接和安全配置' })
                     return
                 }
 

@@ -1,3 +1,4 @@
+import { socketProtocol } from '../crypto/compression'
 import { activeAccount } from '../crypto/envelope'
 import { io } from 'socket.io-client'
 import { isTauri } from '@tauri-apps/api/core'
@@ -14,7 +15,7 @@ const webSocket = io(getServerUrl(), {
   autoConnect: false,
   withCredentials: false,
   auth: (callback) => callback({
-    token: getSessionToken(), protocol_version: 2, account: activeAccount(),
+    token: getSessionToken(), protocol_version: socketProtocol, account: activeAccount(),
   }),
   reconnection: true,
   reconnectionDelay: 1000,

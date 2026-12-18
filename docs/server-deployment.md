@@ -149,7 +149,9 @@ uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --
 
 **M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备配套的 Windows 和 macOS 客户端，安排同一维护窗口切换。
 
-实时握手要求 Socket Protocol 2，新消息使用 Envelope 2。旧握手在消费前被拒绝。保留原数据库、Stream、Durable Consumer、密钥及客户端身份，不清空积压或代替设备确认。在原设备代次、成员资格和原始有效期内，升级客户端可补收兼容的 Envelope 1 加密文本。详见[协议兼容性](message-protocol.md#upgrade)。
+**升级至 Socket Protocol 3。** 停写后退出所有旧 Backend 进程和旧连接，确认没有旧实例继续消费同一信箱。配套更新客户端及测试工具。新客户端要求服务端声明版本 3 和本地严格 gzip 解码支持；已发布的旧客户端可能只显示连接异常或反复重连。产生 Envelope 3 待发、Outbox 或信箱积压后，禁止直接回滚到仅支持 1、2 的版本。保留原信封并使用兼容版本恢复，不能通过清空信箱回滚。
+
+旧握手在消费前被拒绝。保留原数据库、Stream、Durable Consumer、密钥及客户端身份，不清空积压或代替设备确认。在原设备代次、成员资格和原始有效期内，升级客户端可补收兼容的 Envelope 1 加密文本。详见[协议兼容性](message-protocol.md#upgrade)。
 
 1. **核对实例。** 记录当前版本、Compose 项目名、实际卷、端口和密钥路径。准备目标版本并比较两个 `.env.example`，保留原有配置。可先做[数据库预备份](#备份与恢复)并检查归档。
 2. **停写。** 通知客户端，尽量完成在线交付。停止旧 Backend，确认服务管理器不会自动拉起。停止后再做最终备份，已有信箱的实例同时保全 JetStream 数据和原密钥。

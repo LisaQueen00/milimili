@@ -36,9 +36,9 @@ async def reader(
 
 
 @router.post("/auth/chat-key")
-async def chat_key(uid: Annotated[UUID, Depends(reader)]) -> dict[str, str]:
+async def chat_key(uid: Annotated[UUID, Depends(reader)]) -> dict[str, str | int]:
     key_id, key = await load_key()
-    return {"key_id": key_id, "key": key, "user_id": str(uid)}
+    return {"socket_protocol": 3, "key_id": key_id, "key": key, "user_id": str(uid)}
 
 
 @router.post("/messages/receipts")

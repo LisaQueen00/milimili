@@ -91,7 +91,7 @@ async def main() -> str:
         assert (await client.get("/auth/me")).status_code == 401
         assert (await client.get("/auth/me", headers={"Cookie": cookie, **one})).status_code == 401
         env = {"HTTP_COOKIE": cookie, "HTTP_ORIGIN": origin}
-        assert not await authenticate_connection(env, {"protocol_version": 2})
+        assert not await authenticate_connection(env, {"protocol_version": 3})
         assert not await authenticate_connection(env, {"token": "invalid"})
         async def sign_in(name, secret):
             result = await client.post("/auth/login", json={

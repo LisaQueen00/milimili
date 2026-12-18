@@ -1,8 +1,57 @@
 import assert from 'node:assert/strict'
 import { createCipheriv, randomBytes } from 'node:crypto'
 import { Buffer } from 'node:buffer'
+import { form } from './catalog.mjs'
 
 export async function boundaries(a,b,key,until) {
+  const sizes=await a.evaluate(async ui=>{
+    const {pack,unpack,checkProtocol}=await import('/src/lib/crypto/compression.ts')
+    const {encrypt,decrypt,clientId}=await import('/src/lib/crypto/envelope.ts')
+    const {user,cid}=window.lab
+    const check=ok=>{if(!ok)throw Error('compression invariant')}
+    const rejects=async fn=>{
+      try {await fn()} catch {return}
+      throw Error('invalid input accepted')
+    }
+    await rejects(()=>checkProtocol(2))
+    const noise=crypto.getRandomValues(new Uint8Array(1024))
+    check(await pack(noise)===noise)
+    const small=new Uint8Array(511)
+    check(await pack(small)===small)
+    const data=new Uint8Array(512)
+    const packed=await pack(data)
+    check(packed!==data && packed[1]===2 && packed[2]===0)
+    for(const [i,v] of [[0,2],[1,121],[1,1],[2,1],[5,0]]){
+      const bad=packed.slice()
+      bad[i]=v
+      await rejects(()=>unpack(bad.buffer))
+    }
+    for(const bad of [packed.slice(0,-1),Uint8Array.of(...packed,1),Uint8Array.of(...packed,...packed.slice(3))]){
+      await rejects(()=>unpack(bad.buffer))
+    }
+    const native=window.CompressionStream
+    const result=[]
+    for(const [type,content] of [['text','short'],['text','家庭消息'.repeat(512)],['rich_text','## Title\n\n'.repeat(100)],['a2ui','form']]){
+      const p={conversation_id:cid,client_message_id:clientId(),type,content,ui:type==='a2ui'?ui:undefined}
+      const envelope=await encrypt(user.id,p)
+      check(envelope.protocol_version===(content==='short'?2:3))
+      let old
+      try {
+        window.CompressionStream=undefined
+        old=await encrypt(user.id,p)
+        window.CompressionStream=class {constructor(){throw Error('unsupported')}}
+        check((await encrypt(user.id,p)).protocol_version===2)
+      } finally {window.CompressionStream=native}
+      for(const e of [old,envelope]){
+        const decoded=await decrypt(user.id,{...p,sender_id:user.id,envelope:e})
+        check(decoded.content===content && !decoded.ui?.degraded)
+      }
+      await rejects(()=>decrypt(user.id,{...p,sender_id:user.id,envelope:{...envelope,protocol_version:envelope.protocol_version===3?2:3}}))
+      result.push([type,JSON.stringify(old).length,JSON.stringify(envelope).length])
+    }
+    return result
+  },form)
+  console.log('PASS gzip sizes',JSON.stringify(sizes))
   const limit=await a.evaluate(async()=>{
     const { clientId, encrypt, decrypt }=await import('/src/lib/crypto/envelope.ts')
     const {user,cid,send}=window.lab

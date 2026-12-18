@@ -37,8 +37,8 @@ async def connect(sid, environ, auth):
     if not isinstance(auth, dict) or not key_id:
         return False
     version = auth.get("protocol_version")
-    if type(version) is not int or version != 2:
-        return False
+    if type(version) is not int or version != 3:
+        raise socketio.exceptions.ConnectionRefusedError("protocol_upgrade_required")
     identity = await authenticate_connection(environ, auth)
     if identity is None:
         return False

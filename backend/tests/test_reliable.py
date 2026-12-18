@@ -26,24 +26,31 @@ def identifier() -> str:
                     | (uuid4().int & ((1 << 76) - 1))))
 
 
-async def payload(cid, sender, key):
+async def payload(cid, sender, key, version=1):
     import json
     mid = identifier()
     proc = await asyncio.create_subprocess_exec(
         "node", "--input-type=module", "-e", """
         import fs from 'node:fs'
-        const [cid, mid, sender, {key_id, key}] = JSON.parse(fs.readFileSync(0))
+        import {gzipSync} from 'node:zlib'
+        const [cid, mid, sender, {key_id, key}, version] = JSON.parse(fs.readFileSync(0))
         const k = await crypto.subtle.importKey('raw', Buffer.from(key,'base64'),
           'AES-GCM', false, ['encrypt'])
         const iv = crypto.getRandomValues(new Uint8Array(12))
         const enc = new TextEncoder()
+        let body=enc.encode(JSON.stringify({type:'text',content:'m64-test-canary'}))
+        const aad=[version,key_id,cid,mid,sender]
+        if(version===3){
+          aad.push('message.create',null,0,null,false)
+          body=enc.encode(JSON.stringify({version:1,operation:'message.create',type:'text',content:'a'.repeat(2048)}))
+          body=Buffer.concat([Buffer.from([1,body.length>>8,body.length&255]),gzipSync(body)])
+        }
         const ct = await crypto.subtle.encrypt({name:'AES-GCM',iv,
-          additionalData:enc.encode(JSON.stringify([1,key_id,cid,mid,sender]))},k,
-          enc.encode(JSON.stringify({type:'text',content:'m64-test-canary'})))
-        console.log(JSON.stringify({protocol_version:1,key_id,
+          additionalData:enc.encode(JSON.stringify(aad))},k,body)
+        console.log(JSON.stringify({protocol_version:version,key_id,
           nonce:Buffer.from(iv).toString('base64'),ciphertext:Buffer.from(ct).toString('base64')}))
         """, stdin=-1, stdout=-1)
-    result, _ = await proc.communicate(json.dumps([cid, mid, sender, key]).encode())
+    result, _ = await proc.communicate(json.dumps([cid, mid, sender, key, version]).encode())
     return dict(conversation_id=cid, client_message_id=mid, envelope=json.loads(result))
 
 
@@ -73,7 +80,7 @@ async def main() -> None:
         clients.append(client)
         events = asyncio.Queue()
         client.on("conversation:event", events.put)
-        await client.connect(base, auth={"token": token, "protocol_version": 2},
+        await client.connect(base, auth={"token": token, "protocol_version": 3},
                              transports=["websocket"])
         return client, events
 
@@ -109,10 +116,14 @@ async def main() -> None:
             old = await payload(cid, str(sender.id), key)
             published = await producer.call("conversation:send", old)
             assert published["ok"]
+            compressed = await payload(cid, str(sender.id), key, 3)
+            accepted = await producer.call("conversation:send", compressed)
+            retry = await producer.call("conversation:send", compressed)
+            assert accepted["ok"] and retry["duplicate"] and retry["message_id"] == accepted["message_id"]
             await producer.disconnect()
             legacy = socketio.AsyncClient(reconnection=False)
             try:
-                await legacy.connect(base, auth={"token": receiver_token, "protocol_version": 1},
+                await legacy.connect(base, auth={"token": receiver_token, "protocol_version": 2},
                                      transports=["websocket"])
             except socketio.exceptions.ConnectionError:
                 print("PASS old handshake refused before consumption")
@@ -123,6 +134,10 @@ async def main() -> None:
             delivered = await get(backlog)
             assert delivered["id"] == published["message_id"]
             assert delivered["envelope"] == old["envelope"]
+            assert (await upgraded.call("message:ack", {"message_id": delivered["id"]}))["ok"]
+            delivered = await get(backlog)
+            assert delivered["id"] == accepted["message_id"]
+            assert delivered["envelope"] == compressed["envelope"]
             assert (await upgraded.call("message:ack", {"message_id": delivered["id"]}))["ok"]
             await upgraded.disconnect()
             print("PASS compatible unconsumed envelope retained across rejected old handshake")

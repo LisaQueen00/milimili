@@ -3,6 +3,8 @@ import { apiRequest } from '../api/client'
 import { getServerUrl } from '../config/server'
 import type { EncryptedEvent, Envelope, Message, SendMessagePayload } from '../../types/message'
 
+import { checkProtocol, maxContentBytes, pack, unpack } from './compression'
+
 interface ChatKey {
   account: string
   server: string
@@ -34,10 +36,11 @@ export function clearKey() {
 export async function prepareKey(account: string, signal: AbortSignal) {
   if (!window.isSecureContext || !crypto.subtle) throw new Error('需要安全连接')
   const server = getServerUrl()
-  const result = await apiRequest<{ user_id: string; key_id: string; key: string }>(
+  const result = await apiRequest<{ user_id: string; key_id: string; key: string; socket_protocol: number }>(
     '/auth/chat-key', { method: 'POST', signal, cache: 'no-store', redirect: 'error' },
   )
   if (result.user_id !== account) throw new Error('账号已变更')
+  await checkProtocol(result.socket_protocol)
   const bytes = decode(result.key)
   try {
     if (bytes.length !== 32) throw new Error('密钥不可用')
@@ -62,11 +65,11 @@ export function clientId(): string {
   return time.slice(0, 8) + '-' + time.slice(8) + '-7' + id.slice(15)
 }
 
-function params(key: ChatKey, iv: Uint8Array<ArrayBuffer>, cid: string, mid: string, sender: string, route?: Route) {
+function params(key: ChatKey, iv: Uint8Array<ArrayBuffer>, cid: string, mid: string, sender: string, version: number, route: Route) {
   return {
     name: 'AES-GCM', iv, tagLength: 128,
-    additionalData: encoder.encode(JSON.stringify(route
-      ? [2, key.id, cid, mid, sender, route.operation ?? 'message.create',
+    additionalData: encoder.encode(JSON.stringify(version !== 1
+      ? [version, key.id, cid, mid, sender, route.operation ?? 'message.create',
         route.target_message_id ?? null, route.revision ?? 0, route.source_action_id ?? null, route.closed ?? false]
       : [1, key.id, cid, mid, sender])),
   }
@@ -80,12 +83,13 @@ export async function encrypt(account: string, payload: SendMessagePayload): Pro
     content: payload.content, ui: payload.ui, mode: payload.mode,
     action: payload.action, feedback: payload.feedback,
   }))
-  if (body.length > 30 * 1024) throw Error('内容过大')
+  const plaintext = await pack(body)
+  const version = plaintext === body ? 2 : 3
   const ciphertext = await crypto.subtle.encrypt(
-    params(key, iv, payload.conversation_id, payload.client_message_id, account, payload), key.key, body,
+    params(key, iv, payload.conversation_id, payload.client_message_id, account, version, payload), key.key, plaintext,
   )
   return {
-    protocol_version: 2, key_id: key.id, nonce: encode(iv),
+    protocol_version: version, key_id: key.id, nonce: encode(iv),
     ciphertext: encode(new Uint8Array(ciphertext)),
   }
 }
@@ -93,25 +97,27 @@ export async function encrypt(account: string, payload: SendMessagePayload): Pro
 export async function decrypt(account: string, event: EncryptedEvent): Promise<Message> {
   const key = keyFor(account)
   const { envelope, ...metadata } = event
-  if (![1, 2].includes(envelope.protocol_version) || envelope.key_id !== key.id ||
+  if (![1, 2, 3].includes(envelope.protocol_version) || envelope.key_id !== key.id ||
       envelope.ciphertext.length > 43692) throw new Error('消息版本或密钥不匹配')
   const iv = decode(envelope.nonce)
   if (iv.length !== 12) throw new Error('无效的消息参数')
   const bytes = await crypto.subtle.decrypt(
-    params(key, iv, event.conversation_id, event.client_message_id, event.sender_id, envelope.protocol_version === 2 ? event : undefined),
+    params(key, iv, event.conversation_id, event.client_message_id, event.sender_id, envelope.protocol_version, event),
     key.key, decode(envelope.ciphertext),
   )
   const invalid: Message = { ...metadata, type: 'text', content: '无效消息', invalid: true }
   let body
   try {
-    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    const plain = envelope.protocol_version === 3 ? await unpack(bytes) : bytes
+    if (envelope.protocol_version !== 1 && plain.byteLength > maxContentBytes) return invalid
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain))
   } catch {
     return invalid
   }
   if (typeof body?.content !== 'string' || !body.content.trim() || body.content.length > 4096) return invalid
   if (envelope.protocol_version === 1 && body.type !== 'text') return invalid
-  if (envelope.protocol_version === 2 && (body.version !== 1 ||
-      body.operation !== (event.operation ?? 'message.create') || bytes.byteLength > 30720)) return invalid
+  if (envelope.protocol_version !== 1 && (body.version !== 1 ||
+      body.operation !== (event.operation ?? 'message.create'))) return invalid
   const message = { ...metadata, content: body.content, reliable: true }
   if (!event.target_message_id && (body.type === 'text' || body.type === 'rich_text')) {
     return { ...message, type: body.type }

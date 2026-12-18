@@ -39,7 +39,7 @@ try {
             if (sent) return new Uint8Array([1])
             sent = true
             const body = url.endsWith('/me') ? { id: 'demo' } :
-              { user_id: 'demo', key_id: 'test', key: btoa('a'.repeat(32)) }
+              { socket_protocol: 3, user_id: 'demo', key_id: 'test', key: btoa('a'.repeat(32)) }
             return new Uint8Array([...new TextEncoder().encode(JSON.stringify(body)), 0])
           }
           window.calls.push(cmd)

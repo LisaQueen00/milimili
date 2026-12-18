@@ -70,7 +70,7 @@ pnpm tauri ios build --debug --open
 
 Windows 和 macOS 客户端应从与 Server 配套的版本构建，升级时重新安装相应应用。按需构建 iOS 时也应核对协议兼容性。
 
-**通信与历史。** M6.5 实时连接要求 Socket Protocol 2。旧客户端无法连接新版信箱，新客户端也不提供旧握手降级。Envelope 1 兼容范围限于旧加密文本和原信封重试。保留原生应用数据。旧浏览器历史保留在原站点的本地存储中，不会自动迁入应用。
+**通信与历史。** 实时连接要求 Socket Protocol 3。WebView 必须支持严格 gzip 解压，缺少压缩能力时仍可发送 Envelope 2。旧服务器缺少版本声明时客户端停止连接并提示升级。旧客户端无法连接新版信箱，新客户端也不提供旧握手降级。Envelope 1 兼容范围限于旧加密文本和原信封重试。保留原生应用数据。旧浏览器历史保留在原站点的本地存储中，不会自动迁入应用。
 
 - **地址。** 在登录页填写 Server 根地址，例如 `https://im.example.com`。不接受用户名、密码、子路径、查询参数或片段。已保存的地址优先于构建默认值。仅 `localhost` 和 `127.0.0.1` 支持 HTTP，且需开启[本机开发配置](server-deployment.md#本机开发)。
 - **凭证。** 原生客户端使用 Bearer Session，按 Server 通过 Apple Keychain 或 Windows 凭据管理器保存 Token。客户端在安全上下文中获取部署共享密钥并导入 Web Crypto，聊天密钥仅驻留内存。
