@@ -6,17 +6,13 @@ fn selection_is_single_and_private() {
     let root = tempfile::tempdir().unwrap();
     let file = root.path().join("example.txt");
     fs::write(&file, b"sample").unwrap();
-    let slot = DropSlot::default();
-    assert!(select_file(&slot, root.path().to_owned()).is_err());
-    let first = select_file(&slot, file.clone()).unwrap();
-    let second = select_file(&slot, file.clone()).unwrap();
-    assert_eq!(second["name"], "example.txt");
-    assert_eq!(second["size"], 6);
-    assert_ne!(first["selection"], second["selection"]);
-    assert!(!second.to_string().contains(root.path().to_str().unwrap()));
-    let (id, path) = slot.0.lock().unwrap().take().unwrap();
-    assert_eq!(id, second["selection"]);
-    assert_eq!(path, file);
+    let mut s = local::Session::default();
+    let nonce = s.bind(("s".into(), "a".into(), "t".into())).unwrap();
+    assert!(s.select(&nonce, vec![root.path().to_owned()]).is_err());
+    let list = s.select(&nonce, vec![file.clone(), file]).unwrap();
+    assert_eq!(list[0]["name"], "example.txt");
+    assert_ne!(list[0]["selection"], list[1]["selection"]);
+    assert!(!list.to_string().contains(root.path().to_str().unwrap()));
 }
 
 #[tokio::test]

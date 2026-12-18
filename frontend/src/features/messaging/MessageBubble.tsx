@@ -21,6 +21,7 @@ export function MessageBubble({
   group,
   connected,
   retry,
+  children,
   highlightQuery = '',
   selected = false,
 }: {
@@ -28,6 +29,7 @@ export function MessageBubble({
   senderName: string
   group: boolean
   connected: boolean
+  children?: React.ReactNode
   retry: () => void
   highlightQuery?: string
   selected?: boolean
@@ -85,6 +87,7 @@ export function MessageBubble({
           />
         </span>}
 
+        {children}
         <span className="float-right mt-1.5 ml-3 inline-flex items-center gap-1 text-xs text-muted tabular-nums">
           <time>{time}</time>
 

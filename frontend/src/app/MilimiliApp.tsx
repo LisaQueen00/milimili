@@ -1017,6 +1017,7 @@ export default function MilimiliApp({
               {import.meta.env.DEV && import.meta.env.VITE_RESOURCES === '1' && isTauri() &&
                 <TransferLab key={user.id + chat.id} account={user.id} conversation={chat.id} />}
               <Thread
+                account={user.id}
                 key={`${chat.id}-${searchRevision}`}
                 jump={jump}
                 chat={chat}

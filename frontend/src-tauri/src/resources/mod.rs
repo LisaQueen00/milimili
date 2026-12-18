@@ -17,25 +17,11 @@ use tauri::Manager;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-#[derive(Default)]
-pub struct DropSlot(pub Mutex<Option<(String, PathBuf)>>);
-
-#[cfg(debug_assertions)]
-pub fn select_file(slot: &DropSlot, path: PathBuf) -> Result<Value> {
-    use ring::rand::{SecureRandom, SystemRandom};
-    if !store::safe(&path)? || !path.is_file() { return Err("selection"); }
-    let size = path.metadata().map_err(|_| DISK)?.len();
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or("selection")?;
-    let mut bytes = [0;16];
-    SystemRandom::new().fill(&mut bytes).map_err(|_|BAD)?;
-    let selection = hex::encode(bytes);
-    let preview = json!({"selection":selection,"name":name,"size":size});
-    *slot.0.lock().map_err(|_|DISK)? = Some((selection,path));
-    Ok(preview)
-}
-
+pub mod local;
 #[derive(Deserialize)]
 pub struct Step {
+    context: Option<String>,
+    name: Option<String>,
     action: String,
     id: Option<String>,
     hash: Option<String>,
@@ -102,22 +88,39 @@ pub async fn resource_step(
     token: String,
     step: Step,
 ) -> Result<Value> {
-    #[cfg(all(debug_assertions, any(target_os = "windows", target_os = "macos")))]
-    if step.action == "pick" {
-        let Some(file) = rfd::AsyncFileDialog::new().pick_file().await else {
-            return Ok(Value::Null);
-        };
-        return select_file(&app.state::<DropSlot>(), file.path().to_owned());
+    let local = matches!(
+        step.action.as_str(),
+        "pick" | "pickMany" | "save" | "export" | "import"
+    );
+    let generation = if step.action == "bind" {
+        Some(local::lock(&app)?.begin_bind(&server, &token)?)
+    } else {
+        None
+    };
+    if local {
+        let session = local::lock(&app)?;
+        session.check(step.context.as_deref().ok_or("auth")?)?;
+        if session.identity.as_ref() != Some(&(server.clone(), account.clone(), token.clone())) {
+            return Err("auth");
+        }
     }
     let http = client(&server)?;
     let token = Zeroizing::new(token);
-    let who = metadata(
-        http.get(format!("{server}/auth/me"))
-            .bearer_auth(token.as_str()),
-    )
-    .await?;
-    if who["id"].as_str() != Some(&account) {
-        return Err("auth");
+    if !local {
+        let who = metadata(
+            http.get(format!("{server}/auth/me"))
+                .bearer_auth(token.as_str()),
+        )
+        .await?;
+        if who["id"].as_str() != Some(&account) {
+            return Err("auth");
+        }
+        if let Some(generation) = generation {
+            let mut s = local::lock(&app)?;
+            return Ok(json!(
+                s.finish_bind(generation, (server, account, token.to_string()))?
+            ));
+        }
     }
     let base = app.path().app_data_dir().map_err(|_| DISK)?;
     fs::create_dir_all(&base).map_err(|_| DISK)?;
@@ -125,16 +128,8 @@ pub async fn resource_step(
         return Err(DISK);
     }
     let root = store::scope(&base, &server, &account)?;
-    if step.action == "import" && cfg!(debug_assertions) {
-        let path = {
-            let slot = app.state::<DropSlot>();
-            let mut selected = slot.0.lock().map_err(|_| DISK)?;
-            if selected.as_ref().map(|(id,_)|id.as_str()) != step.selection.as_deref() {
-                return Err("selection");
-            }
-            selected.take().ok_or("selection")?.1
-        };
-        return blocking(move || store::import(&root, &path, step.size.ok_or(BAD)?)).await;
+    if local {
+        return local::run(app, root, step).await;
     }
     execute(&http, &server, &token, &root, step).await
 }

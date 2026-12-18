@@ -40,7 +40,7 @@ export async function transmit(
     const retryable = ['unknown', 'pending', 'capacity', 'unauthorized'].includes(result.error)
     const attempts = (saved.attempts ?? 0) + 1
     if (!retryable && saved.payload.resource_ids) {
-      await db.transferTasks.update(id, { state: 'failed', publicationFailed: true, error: result.error })
+      await db.transferTasks.where('remote').anyOf(saved.payload.resource_ids).modify( { state: 'failed', publicationFailed: true, error: result.error })
     }
     await db.outgoing.put({
       ...saved, attempts, error: result.error, status: retryable ? 'unknown' : 'failed',

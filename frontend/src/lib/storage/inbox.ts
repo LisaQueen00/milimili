@@ -50,11 +50,12 @@ export async function persist(
       })
     }
     if (mine && !attachments && message.resource_ids) {
-      const task = await db.transferTasks.get(message.client_message_id)
-      if (task?.remote && (task.state === 'publishing' || task.publicationFailed)) {
-        await db.resourceReferences.add({ id: task.remote, message: message.id,
-          conversation: task.conversation, sha256: task.file.sha256 })
-        await db.transferTasks.update(task.id, { state: 'done', message: message.id, sealed: undefined })
+      for(const remote of message.resource_ids){
+        const task=await db.transferTasks.where('remote').equals(remote).first()
+        if(!task || (task.batch ?? task.id)!==message.client_message_id) throw Error('Missing upload')
+        await db.resourceReferences.add({ id:remote,message:message.id,
+          conversation:task.conversation,sha256:task.file.sha256 })
+        await db.transferTasks.update(task.id,{state:'done',message:message.id,publicationFailed:false})
       }
     }
     if (updates) await updates.drain(db, account, message)

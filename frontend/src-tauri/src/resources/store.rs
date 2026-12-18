@@ -105,7 +105,7 @@ pub fn object(root: &Path, hash: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn copy_hash(mut input: File, mut out: impl Write, size: u64) -> Result<String> {
+pub fn copy_hash(mut input: File, mut out: impl Write, size: u64) -> Result<String> {
     let mut ctx = digest::Context::new(&digest::SHA256);
     let mut buf = [0; 65536];
     let mut total = 0;

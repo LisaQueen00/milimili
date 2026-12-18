@@ -23,7 +23,19 @@ export function getSessionToken(): string | null {
   return sessionToken
 }
 
-export async function restoreSessionToken(): Promise<void> {
+// Keep keyring changes and their corresponding file-session changes in login order.
+let pending = Promise.resolve()
+function serialize(operation: () => Promise<void>) {
+  const result = pending.then(operation)
+  pending = result.catch(() => undefined)
+  return result
+}
+
+export function restoreSessionToken() {
+  return serialize(restore)
+}
+
+async function restore(): Promise<void> {
   if (!isTauri()) return
 
   try {
@@ -38,7 +50,11 @@ export async function restoreSessionToken(): Promise<void> {
   }
 }
 
-export async function setSessionToken(
+export function setSessionToken(token: string) {
+  return serialize(() => save(token))
+}
+
+async function save(
   token: string,
 ): Promise<void> {
   if (isTauri()) {
@@ -55,7 +71,12 @@ export async function setSessionToken(
   sessionToken = token
 }
 
-export async function clearSessionToken(): Promise<void> {
+export function clearSessionToken() {
+  sessionToken = null
+  return serialize(clear)
+}
+
+async function clear(): Promise<void> {
   sessionToken = null
 
   if (isTauri()) {

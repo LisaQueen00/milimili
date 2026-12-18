@@ -9,19 +9,29 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_http::init())
         .manage(realtime::RealtimeState::default())
-        .manage(resources::DropSlot::default())
-        .on_window_event(|_view, _event| {
-            #[cfg(debug_assertions)]
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = _event {
-                use tauri::{Emitter, Manager};
-                let result = match paths.as_slice() {
-                    [file] => resources::select_file(&_view.state::<resources::DropSlot>(),file.clone()),
-                    _ => Err("selection"),
-                };
-                let _ = _view.emit_to(_view.label(), "milimili:file-selected", result);
+        .manage(resources::local::Local::default())
+        .on_window_event(|view, event| {
+            use tauri::{Emitter, Manager};
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) =
+                event
+            {
+                if let Ok(mut s) = resources::local::lock(view.app_handle()) {
+                    let nonce = s.nonce.clone();
+                    if nonce.is_empty() {
+                        return;
+                    }
+                    let files = s.select(&nonce, paths.clone());
+                    let _ = view.emit_to(
+                        view.label(),
+                        "milimili:attachments",
+                        (&nonce, files, position),
+                    );
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            resources::local::paste_image,
+            resources::local::revoke_files,
             resources::resource_step,
             realtime::realtime_connect,
             realtime::realtime_disconnect,

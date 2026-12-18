@@ -27,7 +27,11 @@ export type Transfer = {
   id: string
   conversation: string
   direction: 'upload'|'download'
-  state: 'messageAck'|'queued'|'moving'|'paused'|'publishing'|'ack'|'done'|'failed'|'expired'|'cancelled'
+  batch?: string
+  members?: string[]
+  caption?: string
+  created?: string
+  state: 'draft'|'ready'|'messageAck'|'queued'|'moving'|'paused'|'publishing'|'ack'|'done'|'failed'|'expired'|'cancelled'
   file: LocalFile
   progress: number
   attempts: number

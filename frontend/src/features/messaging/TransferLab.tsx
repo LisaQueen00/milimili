@@ -3,7 +3,7 @@ import { liveQuery } from 'dexie'
 import { listen } from '@tauri-apps/api/event'
 import { FileUp, FolderOpen, Pause, Play, Send, X } from 'lucide-react'
 import { MilimiliDatabase } from '../../lib/storage/database'
-import { changeTask, pickFile, importDropped, type Selection } from '../../lib/resources/tasks'
+import { fileContext, changeTask, pickFile, importDropped, type Selection } from '../../lib/resources/tasks'
 import type { Transfer } from '../../lib/resources/model'
 
 const errors: Record<string, string> = {
@@ -42,9 +42,10 @@ export function TransferLab({ account, conversation }: { account: string; conver
     }).catch(err => {
       if (active) setDatabaseError('IndexedDB 打开失败 · ' + describe(err))
     })
-    const listener = listen<{Ok: Selection} | {Err: string}>('milimili:file-selected', ({payload}) => {
-      if (!active) return
-      setSelected('Ok' in payload ? payload.Ok : undefined)
+    const listener = listen<[string,{Ok:Selection[]}|{Err:string},{x:number;y:number}]>('milimili:attachments', ({payload:[nonce,payload,pos]}) => {
+      if (!active || nonce!==fileContext() || !document.elementFromPoint(pos.x/devicePixelRatio,pos.y/devicePixelRatio)?.closest('[data-lab-drop]')) return
+      if('Ok' in payload && payload.Ok.length!==1){setError(describe('selection'));return}
+      setSelected('Ok' in payload ? payload.Ok[0] : undefined)
       setError('Err' in payload ? describe(payload.Err) : '')
     }, { target: 'main' }).catch(() => { if (active) setError('Tauri 拖放监听失败，请使用选择文件') })
     return () => {
@@ -62,7 +63,7 @@ export function TransferLab({ account, conversation }: { account: string; conver
   }
   return <details open className="max-h-56 shrink-0 overflow-auto bg-surface px-4 py-2 text-sm">
     <summary>文件传输测试</summary>
-    <div className="my-2 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-outline bg-surface-variant p-3">
+    <div data-lab-drop className="my-2 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-outline bg-surface-variant p-3">
       <FileUp size={20} className="text-accent"/>
       <span role="status" className="min-w-0 flex-1 wrap-anywhere">
         {selected ? selected.name + ' · ' + selected.size.toLocaleString() + ' B' : '拖放单个文件到此处'}
@@ -83,7 +84,7 @@ export function TransferLab({ account, conversation }: { account: string; conver
     </div>
     {databaseError && <p role="alert" className="text-error">{databaseError}</p>}
     {error && <p role="alert">{error}</p>}
-    {db && tasks.map(t => <div className="flex items-center gap-2 py-1" key={t.id}>
+    {db && tasks.filter(t=>!t.batch && t.state!=='draft').map(t => <div className="flex items-center gap-2 py-1" key={t.id}>
       <span className="truncate">{t.file.name}</span>
       <progress className="w-20" value={t.progress} max={t.file.size}/>
       <span>{t.direction === 'upload' ? '上传' : '下载'} · {t.state} {t.error && (errors[t.error] ?? t.error)}</span>
