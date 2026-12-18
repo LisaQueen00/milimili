@@ -66,7 +66,7 @@ async def publish(broker: Mailboxes, tid: UUID, data: bytes) -> bool:
             target.scan_from = None
             if target.state == "pending":
                 # Sender devices were frozen at acceptance, even if all have since left.
-                sync = target.device_id is None and target.user_id == event.sender_id
+                sync = not event.target_message_id and target.device_id is None and target.user_id == event.sender_id
                 target.state = "planned" if sync else "queued"
     return True
 

@@ -86,7 +86,7 @@ pub async fn realtime_connect(
     let mut builder = ClientBuilder::new(server_url)
         .namespace("/")
         .transport_type(TransportType::Websocket)
-        .auth(json!({ "token": token, "protocol_version": 1 }))
+        .auth(json!({ "token": token, "protocol_version": 2 }))
         .reconnect(true)
         .reconnect_on_disconnect(false)
         .reconnect_delay(1000, 5000);

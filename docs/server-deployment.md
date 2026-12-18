@@ -145,6 +145,10 @@ uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --
 
 ## 版本升级
 
+**M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备同版 Web 静态资源与原生安装包，安排同一维护窗口切换。
+
+实时握手要求 Socket Protocol 2，新消息使用 Envelope 2。旧握手在消费前被拒绝。保留原数据库、Stream、Durable Consumer、密钥及客户端身份，不清空积压或代替设备确认。在原设备代次、成员资格和原始有效期内，升级客户端可补收兼容的 Envelope 1 加密文本。详见[协议兼容性](message-protocol.md#upgrade)。
+
 1. **核对实例。** 记录当前版本、Compose 项目名、实际卷、端口和密钥路径。准备目标版本并比较两个 `.env.example`，保留原有配置。可先做[数据库预备份](#备份与恢复)并检查归档。
 2. **停写。** 通知客户端，尽量完成在线交付。停止旧 Backend，确认服务管理器不会自动拉起。停止后再做最终备份，已有信箱的实例同时保全 JetStream 数据和原密钥。
 3. **更新实际运行目录。** 使用已审查的发布版本。若运行目录是干净的 Git 检出，可在根目录执行 `git fetch --tags` 和 `git switch --detach RELEASE_REF`，将 `RELEASE_REF` 换成已核对的提交或标签。遇到本地修改先核实，勿强制覆盖。按模板补齐新增配置。
@@ -155,10 +159,9 @@ uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --
 uv sync --locked --no-dev
 uv run --locked --no-dev alembic upgrade head
 uv run --locked --no-dev alembic current
-uv run --locked --no-dev python -m scripts.init_chat_key
 ```
 
-确认迁移到 `head`，密钥验证成功。首次引入加密时备份新密钥。已有密钥时工具校验原文件。不要常规重跑 `seed_roles`，它会覆盖同名角色的权限。不要重建管理员。
+确认迁移到目标版本的 `head`。M6.4 实例保留原 `CHAT_KEY_FILE`，由 Backend 启动时校验。文件缺失或标识不符时停止升级，找回匹配的原密钥。仅从未启用加密的旧版本升级时，按[首次初始化](#3-初始化数据库和密钥)单独运行 `scripts.init_chat_key` 并备份。不要常规重跑 `seed_roles`，它会覆盖同名角色的权限。不要重建管理员。
 
 **最后恢复服务。** 启动单 Worker，升级客户端，完成[冒烟测试](#6-验证服务)后再开放写入。
 

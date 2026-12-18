@@ -1,5 +1,6 @@
 import { apiRequest } from '../api/client'
 import type { MessageDeliveredEvent, OutgoingMessage, SendMessageResult } from '../../types/message'
+import { persist, inboxTables } from './inbox'
 import { sendMessage } from '../realtime/messages'
 import type { MilimiliDatabase } from './database'
 
@@ -22,14 +23,17 @@ export async function transmit(
   }
   if (!active()) return
   const id = item.payload.client_message_id
-  await db.transaction('rw', db.outgoing, db.messages, async () => {
+  const updates = result.ok && (item.payload.target_message_id || item.payload.ui)
+    ? await import('./updates') : undefined
+  await db.transaction('rw', inboxTables(db), async () => {
     const saved = await db.outgoing.get(id)
     if (!saved || !active()) return
     if (result.ok) {
-      await db.messages.put({
+      await persist(db, account, {
         ...saved.payload, sender_id: account, id: result.message_id,
         sequence: result.sequence, created_at: result.created_at, reliable: true,
-      })
+        expires_at: result.expires_at,
+      }, true, updates)
       await db.outgoing.delete(id)
       return
     }

@@ -5,7 +5,7 @@ export COMPOSE_PROJECT_NAME="milimili-m64-test-$(uuidgen | tr A-Z a-z)"
 export COMPOSE_FILE="$PWD/../infrastructure/compose.yaml:$PWD/../infrastructure/compose.test.yaml"
 export COMPOSE_ENV_FILES=/dev/null
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)
-export NATS_TOKEN=$(openssl rand -hex 32)
+export NATS_TOKEN=lab_$(openssl rand -hex 32)
 export M64_WEB_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 export ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:$M64_WEB_PORT
 if [[ -z "${M64_CHROME:-}" ]]; then
@@ -24,7 +24,7 @@ cleanup() {
   for volume in postgres_data nats_data; do
     docker volume rm "${COMPOSE_PROJECT_NAME}_$volume"
   done
-  unlink "$CHAT_KEY_FILE"
+  if [[ -f "$CHAT_KEY_FILE" ]]; then unlink "$CHAT_KEY_FILE"; fi
   rmdir "$private_dir"
 }
 trap cleanup EXIT
@@ -43,8 +43,42 @@ uv run --locked alembic upgrade head
 uv run --locked python -m tests.legacy verify
 uv run --locked python -m scripts.seed_roles
 export M64_NATS_ADDR=$(docker compose port nats 4222)
+[[ "$M64_NATS_ADDR" == 127.0.0.1:* ]]
 export NATS_URL="nats://$M64_NATS_ADDR"
+uv run --locked python - <<'CHECK'
+import asyncio, os, nats
+
+async def check():
+    async def quiet(error):
+        print("Test NATS:", type(error).__name__)
+    for _ in range(5):
+        nc = None
+        try:
+            nc = await nats.connect(os.environ["NATS_URL"], token=os.environ["NATS_TOKEN"],
+                                    allow_reconnect=False, error_cb=quiet, connect_timeout=2)
+            await nc.jetstream().account_info()
+            print("PASS isolated JetStream connection")
+            return
+        except Exception as error:
+            print("Test broker unavailable", type(error).__name__)
+            await asyncio.sleep(1)
+        finally:
+            if nc is not None:
+                await nc.close()
+    raise SystemExit("Test broker unavailable")
+asyncio.run(check())
+CHECK
 uv run --locked python -m scripts.init_chat_key
+if [[ "${1:-}" == producer ]]; then
+  : "${M64_CHROME:?Chromium is required}"
+  M65_ROUNDS="${2:-30}" uv run --locked python -m tests.test_reliable
+  exit
+fi
+if [[ "${1:-}" == a2ui ]]; then
+  : "${M64_CHROME:?Chromium is required}"
+  M65_TEST=1 uv run --locked python -m tests.test_reliable
+  exit
+fi
 if [[ "${1:-}" == handoff ]]; then
   uv run --locked python -m tests.test_handoff
   exit

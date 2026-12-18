@@ -10,15 +10,21 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@a2ui/react": "0.17.1",
+    "@a2ui/web_core": "0.18.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-http": "2.9.0",
     "@tauri-apps/plugin-notification": "~2.8.1",
     "@tauri-apps/plugin-os": "~2.4.0",
     "dexie": "^4.4.7",
+    "echarts": "^6.1.0",
+    "katex": "^0.19.1",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
     "socket.io-client": "^4.8.4",
+    "zod": "3.25.76",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -33,6 +39,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.14.0",
+    "playwright-core": "1.66.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",

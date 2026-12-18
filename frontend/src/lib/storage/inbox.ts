@@ -3,20 +3,38 @@ import { addUnread } from './unread'
 import type { MilimiliDatabase } from './database'
 import type { Message, Outcome } from '../../types/message'
 
+export function inboxTables(db: MilimiliDatabase) {
+  return [db.messages, db.outgoing, db.processed, db.preferences, db.pendingUpdates, db.surfaceDrafts]
+}
+
 export async function persist(
   db: MilimiliDatabase, account: string, message: Message, viewing: boolean,
+  prepared?: typeof import('./updates'),
 ): Promise<{ outcome: Outcome; notify: boolean }> {
-  return db.transaction('rw', [db.messages, db.outgoing, db.processed, db.preferences], async () => {
+  const updates = message.target_message_id || message.ui
+    ? prepared ?? await import('./updates') : undefined
+  return db.transaction('rw', inboxTables(db), async () => {
     const previous = await db.processed.get(message.id)
     if (previous) return { outcome: previous.outcome, notify: false }
+    if (message.invalid) {
+      const outcome = 'rejected_invalid_content'
+      await db.processed.add({ id: message.id, outcome, until: Date.now() + 37 * 86400000 })
+      return { outcome, notify: false }
+    }
     const mine = message.sender_id === account
     const existing = await db.messages.get(message.id)
     const blocked = await loadPreference<Record<string, boolean>>(db, 'blocked', {})
     const discard = !existing && !mine && blocked[message.sender_id]
-    const outcome = discard ? 'discarded_by_local_policy' : 'saved'
+    const outcome = !discard && message.target_message_id && updates
+      ? await updates.receive(db, account, message, message.target_message_id)
+      : discard ? 'discarded_by_local_policy' : 'saved'
     await db.processed.add({ id: message.id, outcome, until: Date.now() + 37 * 86400000 })
-    if (discard || existing) return { outcome, notify: false }
+    if (discard || existing || message.target_message_id) {
+      if (discard) await db.pendingUpdates.where('target_message_id').equals(message.id).delete()
+      return { outcome, notify: false }
+    }
     await db.messages.add(message)
+    if (updates) await updates.drain(db, account, message)
     if (mine) await db.outgoing.delete(message.client_message_id)
     else if (!viewing) await addUnread(db, message.conversation_id)
     return { outcome, notify: !mine && !viewing }

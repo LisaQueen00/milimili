@@ -1,5 +1,6 @@
+import { messageWidth } from '../../lib/a2ui/layout'
 import { MessageContent } from './MessageContent'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { formatMessageTime } from './messageTime'
 import {
   Check,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react'
 import { Avatar } from '../../components/Avatar'
 import type { MessageView } from './messageView'
+
+const StructuredMessage = lazy(() => import('./StructuredMessage'))
 
 export function MessageBubble({
   message,
@@ -57,9 +60,9 @@ export function MessageBubble({
       )}
 
       <div
-        className={`min-w-0 max-w-[82%] rounded-lg px-4 py-2.5 text-[length:var(--message-size,15px)] leading-relaxed wrap-anywhere shadow-xs ${
+        className={`min-w-0 ${messageWidth(message.record?.ui)} rounded-lg py-2.5 text-[length:var(--message-size,15px)] leading-relaxed wrap-anywhere shadow-xs ${
           selected ? 'ring-2 ring-accent ring-offset-2 ring-offset-background' : ''
-        } desktop:max-w-[min(72%,700px)] ${
+        } ${
           mine
             ? 'rounded-tr-sm bg-outgoing text-on-outgoing'
             : 'rounded-tl-sm bg-incoming text-on-incoming'
@@ -71,12 +74,16 @@ export function MessageBubble({
           </strong>
         )}
 
-        <span className="whitespace-pre-wrap">
+        {message.record && message.record.type !== 'text' ? (
+          <Suspense fallback={message.content}>
+            <StructuredMessage message={message.record} />
+          </Suspense>
+        ) : <span className="whitespace-pre-wrap">
           <MessageContent
             text={message.content}
             query={highlightQuery}
           />
-        </span>
+        </span>}
 
         <span className="float-right mt-1.5 ml-3 inline-flex items-center gap-1 text-xs text-muted tabular-nums">
           <time>{time}</time>

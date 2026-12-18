@@ -73,7 +73,7 @@ async def main() -> None:
         clients.append(client)
         events = asyncio.Queue()
         client.on("conversation:event", events.put)
-        await client.connect(base, auth={"token": token, "protocol_version": 1},
+        await client.connect(base, auth={"token": token, "protocol_version": 2},
                              transports=["websocket"])
         return client, events
 
@@ -90,6 +90,60 @@ async def main() -> None:
         key = (await http.post("/auth/chat-key", headers=headers)).json()
         cid = (await http.post("/conversations/direct", headers=headers,
                                json={"target_user_id": str(receiver.id)})).json()["id"]
+        if os.getenv("M65_ROUNDS"):
+            import json
+            rounds = int(os.environ["M65_ROUNDS"])
+            assert 1 <= rounds <= 200
+            proc = await asyncio.create_subprocess_exec(
+                "node", "tests/manual-a2ui.mjs", "--isolated", cwd="../frontend", stdin=-1)
+            await proc.communicate(json.dumps(dict(
+                base=base, port=os.environ["M64_WEB_PORT"], cid=cid, rounds=rounds,
+                users=[dict(username=u.username, password=password) for u in (sender, receiver)],
+            )).encode())
+            assert proc.returncode == 0
+            return
+        if os.getenv("M65_TEST"):
+            import json
+            receiver_token = await login(receiver)
+            producer, _ = await connect(token)
+            old = await payload(cid, str(sender.id), key)
+            published = await producer.call("conversation:send", old)
+            assert published["ok"]
+            await producer.disconnect()
+            legacy = socketio.AsyncClient(reconnection=False)
+            try:
+                await legacy.connect(base, auth={"token": receiver_token, "protocol_version": 1},
+                                     transports=["websocket"])
+            except socketio.exceptions.ConnectionError:
+                print("PASS old handshake refused before consumption")
+            else:
+                await legacy.disconnect()
+                raise AssertionError("old handshake allowed")
+            upgraded, backlog = await connect(receiver_token)
+            delivered = await get(backlog)
+            assert delivered["id"] == published["message_id"]
+            assert delivered["envelope"] == old["envelope"]
+            assert (await upgraded.call("message:ack", {"message_id": delivered["id"]}))["ok"]
+            await upgraded.disconnect()
+            print("PASS compatible unconsumed envelope retained across rejected old handshake")
+            async with AsyncSessionLocal.begin() as db:
+                observer = await create_member(db, "m65observer", "observer", password)
+                group = await create_group_conversation(db, sender.id, "test")
+                await add_group_member(db, group.id, sender.id, receiver.id)
+                await add_group_member(db, group.id, sender.id, observer.id)
+                cid = str(group.id)
+            users = [dict(id=str(sender.id), token=token),
+                     dict(id=str(receiver.id), token=receiver_token),
+                     dict(id=str(observer.id), token=await login(observer)),
+                     dict(id=str(receiver.id), token=await login(receiver)),
+                     dict(id=str(sender.id), token=await login(sender))]
+            proc = await asyncio.create_subprocess_exec(
+                "node", "tests/a2ui.mjs", cwd="../frontend", stdin=-1)
+            await proc.communicate(json.dumps(dict(
+                base=base, port=os.environ["M64_WEB_PORT"], users=users, cid=cid, key=key,
+            )).encode())
+            assert proc.returncode == 0
+            return
         a, mine = await connect(token)
         sync_token = await login(sender)
         req = await payload(cid, str(sender.id), key)

@@ -8,14 +8,11 @@ from app.core import config
 from app.db.session import AsyncSessionLocal
 from app.messaging.deduplication import fingerprint, fresh
 from app.messaging.models import Event, Send
+from app.messaging.operations import Rejected, recipients
 from app.messaging.sequence import lock_conversation
 from app.models import Acceptance, ConversationMember, Device, Session, Target, User
 from app.services.device_service import INACTIVITY
 from app.services.permission_service import get_effective_permissions
-
-
-class Rejected(Exception):
-    pass
 
 
 async def authenticated(db: AsyncSession, sid: UUID, permission: str) -> Session:
@@ -92,24 +89,31 @@ async def accept(sid: UUID, request: Send) -> tuple[Acceptance, bool]:
             raise Rejected("invalid_or_expired_id")
         mid = uuid4()
         targets = []
-        for member in members:
-            parent = Target(message_id=mid, user_id=member.user_id,
-                            membership_id=member.membership_id)
-            if member.user_id == uid:
-                others = [d for d in await devices(db, uid) if d.id != session.device_id]
-                if not others and len(members) > 1:
-                    continue
-                targets.extend(device_target(parent, d) for d in others)
-            targets.append(parent)
+        expires = now + timedelta(days=30)
+        if request.target_message_id:
+            targets, expires = await recipients(db, request, session, members, mid, now)
+        else:
+            for member in members:
+                parent = Target(message_id=mid, user_id=member.user_id,
+                                membership_id=member.membership_id)
+                if member.user_id == uid:
+                    others = [d for d in await devices(db, uid) if d.id != session.device_id]
+                    if not others and len(members) > 1:
+                        continue
+                    targets.extend(device_target(parent, d) for d in others)
+                targets.append(parent)
         if not targets:
             raise Rejected("no_recipients")
-        expires = now + timedelta(days=30)
         sequence = conv.last_sequence + 1
         payload = Event(**request.model_dump(), id=mid, sender_id=uid, sequence=sequence,
                         created_at=now, expires_at=expires).model_dump_json().encode()
         await reserve(db, len(targets), len(payload))
         conv.last_sequence = sequence
         record = Acceptance(id=mid, sender_id=uid, conversation_id=cid,
+                            origin_device=session.device_id, origin_generation=session.device_generation,
+                            operation=request.operation, target_message_id=request.target_message_id,
+                            revision=request.revision, source_action_id=request.source_action_id,
+                            closed=request.closed,
                             sender_membership_id=sender.membership_id,
                             client_message_id=client, sequence=sequence, fingerprint=digest,
                             created_at=now, expires_at=expires, outbox=payload)

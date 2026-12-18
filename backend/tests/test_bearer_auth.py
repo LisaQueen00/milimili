@@ -87,7 +87,7 @@ async def main(username: str, password: str) -> None:
             # 4. Socket.IO Token 鉴权
             await sio.connect(
                 BASE_URL,
-                auth={"token": token, "protocol_version": 1},
+                auth={"token": token, "protocol_version": 2},
                 transports=["websocket"],
             )
 

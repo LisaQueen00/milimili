@@ -5,6 +5,7 @@ from app.db.session import AsyncSessionLocal
 from app.messaging.mailbox.cleanup import lock_route, ENDED, eligible
 from app.messaging.mailbox.jetstream import Mailbox, Mailboxes
 from app.messaging.models import Event
+from app.messaging.operations import inherited_plan
 from app.messaging.outbox import publish
 from app.messaging.service import device_target, devices, reserve
 from app.models import Target
@@ -26,7 +27,16 @@ async def dispatch(broker: Mailboxes, box: Mailbox, msg: Msg) -> bool:
             row.state = "cancelled"
             return True
         if row.state == "queued":
-            if event.sender_id != box.owner:
+            if event.target_message_id:
+                plan = await inherited_plan(db, event, row)
+                if plan is None:
+                    return False
+                if not plan:
+                    row.state = "cancelled"
+                    return True
+                await reserve(db, len(plan))
+                db.add_all(plan)
+            elif event.sender_id != box.owner:
                 plan = await devices(db, box.owner)
                 if not plan:
                     return False

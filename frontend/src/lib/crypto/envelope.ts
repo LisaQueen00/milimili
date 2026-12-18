@@ -1,3 +1,4 @@
+import type { Route } from '../../types/content'
 import { apiRequest } from '../api/client'
 import { getServerUrl } from '../config/server'
 import type { EncryptedEvent, Envelope, Message, SendMessagePayload } from '../../types/message'
@@ -61,22 +62,30 @@ export function clientId(): string {
   return time.slice(0, 8) + '-' + time.slice(8) + '-7' + id.slice(15)
 }
 
-function params(key: ChatKey, iv: Uint8Array<ArrayBuffer>, cid: string, mid: string, sender: string) {
+function params(key: ChatKey, iv: Uint8Array<ArrayBuffer>, cid: string, mid: string, sender: string, route?: Route) {
   return {
     name: 'AES-GCM', iv, tagLength: 128,
-    additionalData: encoder.encode(JSON.stringify([1, key.id, cid, mid, sender])),
+    additionalData: encoder.encode(JSON.stringify(route
+      ? [2, key.id, cid, mid, sender, route.operation ?? 'message.create',
+        route.target_message_id ?? null, route.revision ?? 0, route.source_action_id ?? null, route.closed ?? false]
+      : [1, key.id, cid, mid, sender])),
   }
 }
 
 export async function encrypt(account: string, payload: SendMessagePayload): Promise<Envelope> {
   const key = keyFor(account)
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const body = encoder.encode(JSON.stringify({ type: 'text', content: payload.content }))
+  const body = encoder.encode(JSON.stringify({
+    version: 1, operation: payload.operation ?? 'message.create', type: payload.type ?? 'text',
+    content: payload.content, ui: payload.ui, mode: payload.mode,
+    action: payload.action, feedback: payload.feedback,
+  }))
+  if (body.length > 30 * 1024) throw Error('内容过大')
   const ciphertext = await crypto.subtle.encrypt(
-    params(key, iv, payload.conversation_id, payload.client_message_id, account), key.key, body,
+    params(key, iv, payload.conversation_id, payload.client_message_id, account, payload), key.key, body,
   )
   return {
-    protocol_version: 1, key_id: key.id, nonce: encode(iv),
+    protocol_version: 2, key_id: key.id, nonce: encode(iv),
     ciphertext: encode(new Uint8Array(ciphertext)),
   }
 }
@@ -84,16 +93,43 @@ export async function encrypt(account: string, payload: SendMessagePayload): Pro
 export async function decrypt(account: string, event: EncryptedEvent): Promise<Message> {
   const key = keyFor(account)
   const { envelope, ...metadata } = event
-  if (envelope.protocol_version !== 1 || envelope.key_id !== key.id ||
+  if (![1, 2].includes(envelope.protocol_version) || envelope.key_id !== key.id ||
       envelope.ciphertext.length > 43692) throw new Error('消息版本或密钥不匹配')
   const iv = decode(envelope.nonce)
   if (iv.length !== 12) throw new Error('无效的消息参数')
   const bytes = await crypto.subtle.decrypt(
-    params(key, iv, event.conversation_id, event.client_message_id, event.sender_id),
+    params(key, iv, event.conversation_id, event.client_message_id, event.sender_id, envelope.protocol_version === 2 ? event : undefined),
     key.key, decode(envelope.ciphertext),
   )
-  const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-  if (body?.type !== 'text' || typeof body.content !== 'string' ||
-      !body.content.trim() || body.content.length > 4096) throw new Error('无效的消息内容')
-  return { ...metadata, type: 'text', content: body.content, reliable: true }
+  const invalid: Message = { ...metadata, type: 'text', content: '无效消息', invalid: true }
+  let body
+  try {
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    return invalid
+  }
+  if (typeof body?.content !== 'string' || !body.content.trim() || body.content.length > 4096) return invalid
+  if (envelope.protocol_version === 1 && body.type !== 'text') return invalid
+  if (envelope.protocol_version === 2 && (body.version !== 1 ||
+      body.operation !== (event.operation ?? 'message.create') || bytes.byteLength > 30720)) return invalid
+  const message = { ...metadata, content: body.content, reliable: true }
+  if (!event.target_message_id && (body.type === 'text' || body.type === 'rich_text')) {
+    return { ...message, type: body.type }
+  }
+  if (body.type !== 'a2ui') return invalid
+  // A failed chunk load is transient. Never convert it into a terminal ACK.
+  const { operationBody, normalize } = await import('../a2ui/runtime')
+  if (event.target_message_id) {
+    try {
+      return { ...message, ...operationBody(event.operation, body) }
+    } catch {
+      return invalid
+    }
+  }
+  if (!body.ui || typeof body.ui !== 'object') return invalid
+  try {
+    return { ...message, type: 'a2ui', ui: normalize(body.ui) }
+  } catch {
+    return { ...message, type: 'a2ui', ui: { version: 'unsupported', messages: [], degraded: true } }
+  }
 }

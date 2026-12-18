@@ -10,12 +10,15 @@ export async function clearConversationHistory(
   await db.transaction(
     'rw',
     [
+      db.pendingUpdates, db.surfaceDrafts,
       db.messages,
       db.outgoing,
       db.deliveries,
       db.preferences,
     ],
     async () => {
+      await db.pendingUpdates.where('conversation_id').equals(conversationId).delete()
+      await db.surfaceDrafts.where('conversation_id').equals(conversationId).delete()
       await db.messages
         .where('conversation_id')
         .equals(conversationId)
@@ -56,19 +59,21 @@ export async function getLocalHistoryStats(
 ): Promise<LocalHistoryStats> {
   return db.transaction(
     'r',
-    [db.messages, db.outgoing, db.deliveries],
+    [db.messages, db.outgoing, db.deliveries, db.surfaceDrafts, db.pendingUpdates],
     async () => {
       const messages = await db.messages.toArray()
       const outgoing = await db.outgoing.toArray()
       const deliveries = await db.deliveries.toArray()
 
+      const drafts = await db.surfaceDrafts.toArray()
+      const pending = await db.pendingUpdates.toArray()
       const conversationIds = new Set([
         ...messages.map((message) => message.conversation_id),
         ...outgoing.map((message) => message.payload.conversation_id),
       ])
 
       const estimatedBytes = new TextEncoder().encode(
-        JSON.stringify({ messages, outgoing, deliveries }),
+        JSON.stringify({ messages, outgoing, deliveries, drafts, pending }),
       ).byteLength
 
       return {
@@ -93,12 +98,15 @@ export async function clearAllHistory(
   await db.transaction(
     'rw',
     [
+      db.pendingUpdates, db.surfaceDrafts,
       db.messages,
       db.outgoing,
       db.deliveries,
       db.preferences,
     ],
     async () => {
+      await db.pendingUpdates.clear()
+      await db.surfaceDrafts.clear()
       await db.messages.clear()
       await db.outgoing.clear()
       await db.deliveries.clear()

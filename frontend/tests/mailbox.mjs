@@ -148,7 +148,7 @@ try {
   const ct = Buffer.from(output.envelope.ciphertext, 'base64')
   const decipher = createDecipheriv('aes-256-gcm', Buffer.from(input.key.key, 'base64'),
     Buffer.from(output.envelope.nonce, 'base64'))
-  decipher.setAAD(Buffer.from(JSON.stringify([1,input.key.key_id,input.event.conversation_id,output.mid,input.account])))
+  decipher.setAAD(Buffer.from(JSON.stringify([2,input.key.key_id,input.event.conversation_id,output.mid,input.account,'message.create',null,0,null,false])))
   decipher.setAuthTag(ct.subarray(-16))
   const body = Buffer.concat([decipher.update(ct.subarray(0,-16)),decipher.final()])
   if (JSON.parse(body).content !== 'm64-test-canary') throw new Error('interop')

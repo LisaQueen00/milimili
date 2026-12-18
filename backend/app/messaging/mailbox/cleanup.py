@@ -11,7 +11,8 @@ from app.models import Acceptance, Conversation, ConversationMember, Device, Tar
 from app.services.device_service import INACTIVITY
 
 ACTIVE = ("pending", "queued", "planned", "offered")
-ENDED = ("done", "cancelled", "expired", "discarded_by_local_policy")
+ENDED = ("done", "cancelled", "expired", "discarded_by_local_policy",
+         "discarded_by_history_policy", "rejected_invalid_content")
 
 
 def address(target: Target) -> Mailbox:
@@ -48,7 +49,16 @@ async def valid_route(db: AsyncSession, target: Target) -> bool:
         stmt = stmt.join(Device, Device.user_id == User.id).where(
             Device.id == target.device_id, Device.generation == target.generation,
             Device.disabled_at.is_(None), Device.last_active_at > func.now() - INACTIVITY)
-    return bool(await db.scalar(stmt.with_for_update(read=True)))
+    if not await db.scalar(stmt.with_for_update(read=True)):
+        return False
+    event = await db.get(Acceptance, target.message_id)
+    if not event.target_message_id:
+        return True
+    return bool(await db.scalar(select(ConversationMember.user_id).join(User).where(
+        ConversationMember.conversation_id == event.conversation_id,
+        ConversationMember.user_id == event.sender_id,
+        ConversationMember.membership_id == event.sender_membership_id,
+        User.status == "active").with_for_update(read=True)))
 
 
 async def sweep() -> None:

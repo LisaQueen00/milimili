@@ -106,7 +106,7 @@ export function useMessages(
           return {
             messages: await loadMessages(db),
             outgoing: Object.fromEntries(
-              records.map((record) => [
+              records.filter(record => !record.payload.target_message_id).map((record) => [
                 record.payload.client_message_id,
                 record,
               ]),
@@ -204,6 +204,7 @@ export function useMessages(
         for (let i = 0; i < ids.length && isActive(context); i += 100) {
           await syncReceipts(db, ids.slice(i, i + 100), () => isActive(context))
         }
+        if (isActive(context)) await db.pendingUpdates.where('expires_at').below(new Date().toISOString()).delete()
         if (isActive(context)) await db.processed.where('until').below(Date.now()).delete()
       } catch {
         if (isActive(context)) setStorageError('送达状态同步失败，请重新连接')

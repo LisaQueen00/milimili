@@ -1,19 +1,31 @@
-export interface Message {
+import type { OperationBody, Route } from './content'
+export interface Message extends Route, OperationBody {
+  expires_at?: string
+  waiting?: boolean
+  responses?: Record<string, { revision: number; feedback: NonNullable<OperationBody['feedback']> }>
+  actions?: Record<string, { sender: string; revision: number; action: NonNullable<OperationBody['action']> }>
+  lastAction?: string
+  lastSubmission?: string
+  latestResponse?: string
+  responseSequence?: number
+  invalid?: boolean
   reliable?: boolean
   id: string
   client_message_id: string
   conversation_id: string
   sender_id: string
   sequence: number | null
-  type: 'text'
+  type: 'text' | 'rich_text' | 'a2ui'
+  ui?: import('./content').StructuredContent
   content: string
   created_at: string
 }
 
-export interface SendMessagePayload {
+export interface SendMessagePayload extends Route, OperationBody {
   client_message_id: string
   conversation_id: string
-  type: 'text'
+  type: 'text' | 'rich_text' | 'a2ui'
+  ui?: import('./content').StructuredContent
   content: string
 }
 
@@ -23,6 +35,7 @@ export type SendMessageResult =
       duplicate: boolean
       message_id: string
       created_at: string
+      expires_at: string
       sequence: number
     }
   | {
@@ -75,7 +88,7 @@ export type DeliveryStore = Record<
 >
 
 export interface Envelope {
-  protocol_version: 1
+  protocol_version: 1 | 2
   key_id: string
   nonce: string
   ciphertext: string
@@ -87,3 +100,4 @@ export type EncryptedEvent = Omit<Message, 'type' | 'content'> & {
 }
 
 export type Outcome = 'saved' | 'discarded_by_local_policy'
+  | 'discarded_by_history_policy' | 'rejected_invalid_content'

@@ -13,6 +13,16 @@ export interface LocalPreference {
 }
 
 export class MilimiliDatabase extends Dexie {
+  pendingUpdates!: Table<Message & { target_message_id: string }, string>
+  surfaceDrafts!: Table<{
+    message_id: string
+    surface_id: string
+    conversation_id: string
+    submitted?: string
+    submittedFields?: string[]
+    values: Record<string, unknown>
+    updated_at: number
+  }, [string, string]>
   processed!: Table<{ id: string; outcome: Outcome; until: number }, string>
   messages!: Table<Message, string>
   outgoing!: Table<OutgoingMessage, string>
@@ -43,6 +53,10 @@ export class MilimiliDatabase extends Dexie {
           item.error = '升级前发送结果未知，请确认后重新发送'
         }
       })
+    })
+    this.version(3).stores({
+      pendingUpdates: 'id, [target_message_id+revision], target_message_id, conversation_id, expires_at',
+      surfaceDrafts: '[message_id+surface_id], message_id, conversation_id',
     })
   }
 }

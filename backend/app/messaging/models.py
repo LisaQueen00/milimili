@@ -3,12 +3,12 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, field_validator
+from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Envelope(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    protocol_version: Literal[1]
+    protocol_version: Literal[1, 2]
     key_id: str = Field(pattern="^[0-9a-f]{64}$")
     nonce: str = Field(min_length=16, max_length=16)
     ciphertext: str = Field(min_length=24, max_length=43692)
@@ -36,6 +36,24 @@ class Send(BaseModel):
     client_message_id: UUID
     conversation_id: UUID
     envelope: Envelope
+    operation: Literal["message.create", "message.update", "message.action", "message.feedback"] = "message.create"
+    target_message_id: UUID | None = None
+    revision: int = Field(default=0, strict=True, ge=0, le=2147483647)
+    source_action_id: UUID | None = None
+    closed: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="after")
+    def route(self):
+        create = self.operation == "message.create"
+        feedback = self.operation == "message.feedback"
+        if (create != (self.target_message_id is None)
+                or feedback != (self.source_action_id is not None)
+                or (create and self.revision)
+                or (self.operation in ("message.update", "message.feedback") and not self.revision)
+                or (self.closed and self.operation != "message.update")
+                or (not create and self.envelope.protocol_version != 2)):
+            raise ValueError("Invalid message route")
+        return self
 
 
 class Event(Send):
@@ -49,4 +67,7 @@ class Event(Send):
 class Confirmation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message_id: UUID
-    outcome: Literal["saved", "discarded_by_local_policy"] = "saved"
+    outcome: Literal[
+        "saved", "discarded_by_local_policy", "discarded_by_history_policy",
+        "rejected_invalid_content",
+    ] = "saved"

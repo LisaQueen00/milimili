@@ -37,7 +37,7 @@ async def connect(sid, environ, auth):
     if not isinstance(auth, dict) or not key_id:
         return False
     version = auth.get("protocol_version")
-    if type(version) is not int or version != 1:
+    if type(version) is not int or version != 2:
         return False
     identity = await authenticate_connection(environ, auth)
     if identity is None:
@@ -76,6 +76,7 @@ async def send_conversation_event(sid, data):
         for _ in range(12):
             if record.accepted:
                 return dict(ok=True, duplicate=duplicate, message_id=str(record.id),
+                            expires_at=record.expires_at.isoformat(),
                             sequence=record.sequence, created_at=record.created_at.isoformat())
             if record.outbox is None:
                 raise Rejected("cancelled")

@@ -69,7 +69,7 @@ async def main() -> None:
         clients.append(client)
         q = asyncio.Queue()
         client.on("conversation:event", q.put)
-        await client.connect(base, auth={"token": token, "protocol_version": 1},
+        await client.connect(base, auth={"token": token, "protocol_version": 2},
                              transports=["websocket"])
         return client, q
 
