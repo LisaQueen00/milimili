@@ -4,6 +4,8 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 
 ## Upgrade
 
+启用[文件资源](resource-protocol.md)的实例使用 Socket Protocol 4，新增 Envelope 4 绑定资源引用。以下 Protocol 3 说明适用于未启用资源的实例。两个版本不在同一进程并行接受。
+
 客户端与服务端配套升级。Socket.IO 握手携带整数 `protocol_version: 3`。旧握手在绑定信箱前被拒绝。保留原数据库、信箱卷、密钥、安装身份和客户端站点数据。不要通过删除积压或代替客户端 ACK 完成升级。
 
 - Envelope 1 仅用于已有加密文本及原信封重试，AAD 为 `[1,key_id,conversation_id,client_message_id,sender_id]`。

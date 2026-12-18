@@ -8,7 +8,7 @@ from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, field_validat
 
 class Envelope(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    protocol_version: Literal[1, 2, 3]
+    protocol_version: Literal[1, 2, 3, 4]
     key_id: str = Field(pattern="^[0-9a-f]{64}$")
     nonce: str = Field(min_length=16, max_length=16)
     ciphertext: str = Field(min_length=24, max_length=43692)
@@ -41,10 +41,20 @@ class Send(BaseModel):
     revision: int = Field(default=0, strict=True, ge=0, le=2147483647)
     source_action_id: UUID | None = None
     closed: bool = Field(default=False, strict=True)
+    resource_ids: list[str] = Field(default_factory=list, max_length=16, exclude_if=lambda ids: not ids)
+
+    @field_validator("resource_ids")
+    @classmethod
+    def canonical_resources(cls, ids: list[str]) -> list[str]:
+        if not ids or ids != sorted(set(ids)) or any(str(UUID(i)) != i for i in ids):
+            raise ValueError("Invalid resource list")
+        return ids
 
     @model_validator(mode="after")
     def route(self):
         create = self.operation == "message.create"
+        if (self.envelope.protocol_version == 4) != bool(self.resource_ids) or (self.resource_ids and not create):
+            raise ValueError("Invalid resource route")
         feedback = self.operation == "message.feedback"
         if (create != (self.target_message_id is None)
                 or feedback != (self.source_action_id is not None)

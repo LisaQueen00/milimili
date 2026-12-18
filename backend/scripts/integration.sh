@@ -15,6 +15,7 @@ if [[ -z "${M64_CHROME:-}" ]]; then
 fi
 export UV_CACHE_DIR="$PWD/.venv/.uv-cache"
 export PYTHON_DOTENV_DISABLED=1
+export RESOURCE_ROOT=""
 echo "$COMPOSE_PROJECT_NAME"
 private_dir=$(mktemp -d)
 export CHAT_KEY_FILE="$private_dir/chat.key"
@@ -69,6 +70,10 @@ async def check():
 asyncio.run(check())
 CHECK
 uv run --locked python -m scripts.init_chat_key
+if [[ "${1:-}" == resources ]]; then
+  uv run --locked --group dev python -m tests.test_resources
+  exit
+fi
 if [[ "${1:-}" == producer ]]; then
   : "${M64_CHROME:?Chromium is required}"
   M65_ROUNDS="${2:-30}" uv run --locked python -m tests.test_reliable

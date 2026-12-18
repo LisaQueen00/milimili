@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from nats.errors import Error as BrokerError
 
-from app.core.config import ALLOWED_ORIGINS, ALLOW_LOCAL_HTTP
+from app.core.config import ALLOWED_ORIGINS, ALLOW_LOCAL_HTTP, SOCKET_PROTOCOL
 from app.db.session import AsyncSessionLocal
 from app.messaging.mailbox.jetstream import Mailbox
 from app.messaging.models import Confirmation, Send
@@ -37,7 +37,7 @@ async def connect(sid, environ, auth):
     if not isinstance(auth, dict) or not key_id:
         return False
     version = auth.get("protocol_version")
-    if type(version) is not int or version != 3:
+    if type(version) is not int or version != SOCKET_PROTOCOL:
         raise socketio.exceptions.ConnectionRefusedError("protocol_upgrade_required")
     identity = await authenticate_connection(environ, auth)
     if identity is None:

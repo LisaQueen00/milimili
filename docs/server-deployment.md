@@ -171,6 +171,21 @@ uv run --locked --no-dev alembic current
 
 从 M6.3 跨版本升级前保留客户端本地数据。旧内存积压无法迁移，旧 Session 被撤销，旧明文协议被拒绝。升级客户端后重新登录，旧版未确认记录由用户决定是否重发。
 
+## 文件资源
+
+当前 Protocol 3 客户端使用空的 `RESOURCE_ROOT`。启用前按[文件协议](resource-protocol.md)准备配套 Protocol 4 客户端，停止所有旧连接和旧进程，备份原数据库、信箱和密钥，执行上述锁定依赖同步和 Alembic 迁移（资源版本 `6a6600000001`）。给运行用户准备独占的空目录，权限 700，使用真实绝对路径，不经过符号链接。需支持 POSIX 目录描述符、硬链接、fsync 和 flock，staging 与 objects 必须同卷。首次使用写入 .milimili-resources 标识。该目录不得作为静态资源发布或与其他实例共用。
+
+配置 `RESOURCE_ROOT` 后启动单 Worker，仅接受 Protocol 4。确认反向代理允许 GET、POST、PUT、DELETE、Range 和至少一个完整密文块。确认 `/auth/chat-key` 宣告版本 4 后再开放写入。产生 Envelope 4 积压后禁止清空配置回退到 Protocol 3。联合备份及恢复必须包含同一停写窗口的资源目录，避免孤立文件被清理。
+
+| Backend 变量 | 默认值 | 含义 |
+| --- | ---: | --- |
+| RESOURCE_DAYS | 7 | 发布后最多天数，上限 7 |
+| RESOURCE_IDLE_HOURS / RESOURCE_READY_HOURS | 24 / 24 | 上传空闲和未发布超时 |
+| RESOURCE_MAX_BYTES | 104857600 | 单文件原始上限 |
+| RESOURCE_USER_BYTES / RESOURCE_UPLOADS | 536870912 / 3 | 每账号未发布密文额度与上传任务数 |
+| RESOURCE_TOTAL_BYTES / RESOURCE_FREE_BYTES | 10737418240 / 5368709120 | 全部密文额度与磁盘保留量 |
+| RESOURCE_CHUNK_BYTES | 1048576 | 原始分块字节数，最多 16 MiB，已有资源保留原规格 |
+
 ## 备份与恢复
 
 在 `infrastructure/` 执行，项目名替换为实际值。备份目录应位于仓库外且仅备份用户可访问。

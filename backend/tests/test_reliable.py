@@ -80,7 +80,8 @@ async def main() -> None:
         clients.append(client)
         events = asyncio.Queue()
         client.on("conversation:event", events.put)
-        await client.connect(base, auth={"token": token, "protocol_version": 3},
+        from app.core.config import SOCKET_PROTOCOL
+        await client.connect(base, auth={"token": token, "protocol_version": SOCKET_PROTOCOL},
                              transports=["websocket"])
         return client, events
 
@@ -97,6 +98,10 @@ async def main() -> None:
         key = (await http.post("/auth/chat-key", headers=headers)).json()
         cid = (await http.post("/conversations/direct", headers=headers,
                                json={"target_user_id": str(receiver.id)})).json()["id"]
+        if os.getenv("RESOURCE_ROOT"):
+            from tests.test_resources import exercise
+            await exercise(http, headers, key, cid, sender, receiver, login, connect, get, token)
+            return
         if os.getenv("M65_ROUNDS"):
             import json
             rounds = int(os.environ["M65_ROUNDS"])

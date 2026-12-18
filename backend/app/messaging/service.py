@@ -13,6 +13,7 @@ from app.messaging.sequence import lock_conversation
 from app.models import Acceptance, ConversationMember, Device, Session, Target, User
 from app.services.device_service import INACTIVITY
 from app.services.permission_service import get_effective_permissions
+from app.resources.lifecycle import bind_resources
 
 
 async def authenticated(db: AsyncSession, sid: UUID, permission: str) -> Session:
@@ -120,4 +121,6 @@ async def accept(sid: UUID, request: Send) -> tuple[Acceptance, bool]:
         db.add(record)
         await db.flush()
         db.add_all(targets)
+        if request.resource_ids:
+            await bind_resources(db, record, targets, request.resource_ids)
         return record, False

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Body
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import ALLOW_LOCAL_HTTP
+from app.core.config import ALLOW_LOCAL_HTTP, SOCKET_PROTOCOL
 from app.core.dependencies import get_authenticated_session
 from app.db.session import get_db
 from app.messaging.receipts import receipt, visible_messages
@@ -38,7 +38,7 @@ async def reader(
 @router.post("/auth/chat-key")
 async def chat_key(uid: Annotated[UUID, Depends(reader)]) -> dict[str, str | int]:
     key_id, key = await load_key()
-    return {"socket_protocol": 3, "key_id": key_id, "key": key, "user_id": str(uid)}
+    return {"socket_protocol": SOCKET_PROTOCOL, "key_id": key_id, "key": key, "user_id": str(uid)}
 
 
 @router.post("/messages/receipts")
