@@ -80,7 +80,7 @@ export function LocalStorageSettings({
     if (busy || !stats) return
 
     const confirmed = window.confirm(
-      '确定清空当前账号在此浏览器中保存的全部聊天记录吗？\n\n' +
+      '确定清空当前账号在本设备上保存的全部聊天记录吗？\n\n' +
       '此操作无法撤销，不影响其他设备及其他用户。',
     )
 
@@ -151,7 +151,7 @@ export function LocalStorageSettings({
 
       <div className="space-y-3 rounded-xl bg-surface-variant p-5">
         <div className="flex items-center justify-between">
-          <h3 className="font-semibold">浏览器站点存储</h3>
+          <h3 className="font-semibold">应用存储</h3>
 
           <IconButton
             title="刷新存储统计"
@@ -168,7 +168,7 @@ export function LocalStorageSettings({
         </p>
 
         <p className="text-xs text-muted">
-          浏览器报告的整个站点存储占用估算值，
+          当前应用存储空间的整体占用估算值，
           可能包含其他账号的数据及额外存储开销。
         </p>
       </div>

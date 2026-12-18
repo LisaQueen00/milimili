@@ -23,9 +23,4 @@ def extract_bearer_token(
 
 
 def get_session_token(request: Request) -> str | None:
-    authorization = request.headers.get("authorization")
-
-    if authorization is not None:
-        return extract_bearer_token(authorization)
-
-    return request.cookies.get("milimili_session")
+    return extract_bearer_token(request.headers.get("authorization"))

@@ -62,12 +62,12 @@ DATABASE_URL=postgresql+psycopg://milimili:REPLACE_WITH_DATABASE_PASSWORD@127.0.
 NATS_URL=nats://127.0.0.1:4222
 NATS_TOKEN=REPLACE_WITH_NATS_TOKEN
 CHAT_KEY_FILE=/absolute/path/to/secrets/chat.key
-ALLOWED_ORIGINS=https://chat.example.com
+ALLOWED_ORIGINS=https://im.example.com
 ALLOW_LOCAL_HTTP=0
 ```
 
 - `DATABASE_URL` 使用对应的宿主机端口，密码中的特殊字符需 URL 编码。`NATS_URL` 与 `NATS_TOKEN` 必须匹配该实例。
-- `ALLOWED_ORIGINS` 填写浏览器页面的来源，包含协议、主机和非默认端口。多个来源用逗号分隔，不含路径。只允许实际使用的来源。
+- `ALLOWED_ORIGINS` 必填，使用明确的来源列表，以逗号分隔，不含路径或通配符。正式环境可填写受控的 Server HTTPS 来源，不需要单独部署网页。开发环境按需列出 Vite 和测试工具的回环来源。HTTP 和 Socket.IO 均关闭跨域凭据，保留 Origin 校验。
 - 已导出的环境变量优先于 `.env`。迁移前核对目标地址，以下命令只输出数据库主机、端口和库名。
 
 ```bash
@@ -99,7 +99,7 @@ uv run --locked --no-dev uvicorn main:socket_app \
 
 ### 5. 配置网络入口
 
-示例假设 TLS 代理和 Backend 同机，浏览器页面位于 `https://chat.example.com`，Server 地址为 `https://im.example.com`。
+示例假设 TLS 代理和 Backend 同机，Server 地址为 `https://im.example.com`。
 
 | 入口 | 代理行为 |
 | --- | --- |
@@ -135,7 +135,7 @@ MILIMILI_BASE_URL=https://im.example.com uv run --locked --group dev python -m s
 
 沿用首次部署步骤，**从第一步开始**将所有项目名改为 `milimili-dev`。使用独立目录和凭证，例如 PostgreSQL `55464`、NATS `44264`，同步更新 Backend 的两个连接地址。密钥目录改用 `$HOME/.milimili-dev/secrets`，配置中写实际绝对路径。
 
-在 `backend/.env` 设置 `ALLOW_LOCAL_HTTP=1` 和 `ALLOWED_ORIGINS=http://localhost:5173`。完成初始化后改用以下命令启动，再按 [README](../README.md#开始使用)启动 Web。
+在 `backend/.env` 设置 `ALLOW_LOCAL_HTTP=1` 和 `ALLOWED_ORIGINS=http://localhost:5173`。完成初始化后改用以下命令启动，再按 [README](../README.md#开始使用)启动 UI 调试。
 
 ```bash
 uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --workers 1
@@ -145,7 +145,9 @@ uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --
 
 ## 版本升级
 
-**M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备同版 Web 静态资源与原生安装包，安排同一维护窗口切换。
+**Bearer Session。** HTTP 使用 `Authorization: Bearer`，Socket.IO 使用 `auth.token`。旧 Cookie 不再用于认证，显式请求 `auth_mode: "cookie"` 会被拒绝。保留历史设备、设备代次和信箱，不需要为认证切换迁移数据库。客户端类型、安装 UUID 和令牌均不能证明应用来自官方。
+
+**M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备配套的 Windows 和 macOS 客户端，安排同一维护窗口切换。
 
 实时握手要求 Socket Protocol 2，新消息使用 Envelope 2。旧握手在消费前被拒绝。保留原数据库、Stream、Durable Consumer、密钥及客户端身份，不清空积压或代替设备确认。在原设备代次、成员资格和原始有效期内，升级客户端可补收兼容的 Envelope 1 加密文本。详见[协议兼容性](message-protocol.md#upgrade)。
 

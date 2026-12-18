@@ -17,7 +17,7 @@ import { readTheme } from '../../styles/themes'
 import { ServerConfig } from './ServerConfig'
 
 import {
-    getAuthMode,
+    CredentialStorageError,
     getSessionToken,
     restoreSessionToken,
     clearSessionToken,
@@ -27,7 +27,17 @@ type AuthState =
     | { status: 'loading' }
     | { status: 'anonymous' }
     | { status: 'authenticated'; user: AuthUser }
-    | { status: 'error' }
+    | { status: 'error'; reason?: string }
+
+async function invalidateSession() {
+    clearKey()
+    try {
+        await clearSessionToken()
+    } catch {
+        // The in-memory token is already gone. A new login can replace the stale entry.
+        console.warn('Could not remove expired session from secure storage')
+    }
+}
 
 interface AuthGateProps {
     children: (
@@ -52,10 +62,7 @@ export function AuthGate({ children }: AuthGateProps) {
 
                 if (cancelled) return
 
-                if (
-                    getAuthMode() === 'bearer' &&
-                    !getSessionToken()
-                ) {
+                if (!getSessionToken()) {
                     setState({ status: 'anonymous' })
                     return
                 }
@@ -64,8 +71,9 @@ export function AuthGate({ children }: AuthGateProps) {
                 if (cancelled) return
                 try {
                     await prepareKey(user.id, controller.signal)
-                } catch {
-                    if (!cancelled) setState({ status: 'error' })
+                } catch (err) {
+                    if (err instanceof ApiError && err.status === 401) throw err
+                    if (!cancelled) setState({ status: 'error', reason: '无法获取聊天密钥，请检查服务器连接和安全配置' })
                     return
                 }
 
@@ -79,17 +87,10 @@ export function AuthGate({ children }: AuthGateProps) {
                 if (cancelled) return
 
                 if (err instanceof ApiError && err.status === 401) {
-                    try {
-                        await clearSessionToken()
-
-                        if (!cancelled) {
-                            setState({ status: 'anonymous' })
-                        }
-                    } catch {
-                        if (!cancelled) {
-                            setState({ status: 'error' })
-                        }
-                    }
+                    await invalidateSession()
+                    if (!cancelled) setState({ status: 'anonymous' })
+                } else if (err instanceof CredentialStorageError) {
+                    setState({ status: 'error', reason: '无法读取系统凭据，请检查访问权限' })
                 } else {
                     setState({ status: 'error' })
                 }
@@ -111,25 +112,20 @@ export function AuthGate({ children }: AuthGateProps) {
         if (!authenticated) return
 
         let cancelled = false
+        let verifying = false
+        let revoked = false
 
         async function onSessionRevoked() {
+            if (cancelled || revoked) return
+            revoked = true
             socket.disconnect()
-            clearKey()
-
-            try {
-                await clearSessionToken()
-
-                if (!cancelled) {
-                    setState({ status: 'anonymous' })
-                }
-            } catch {
-                if (!cancelled) {
-                    setState({ status: 'error' })
-                }
-            }
+            await invalidateSession()
+            if (!cancelled) setState({ status: 'anonymous' })
         }
 
         async function verifySession() {
+            if (cancelled || verifying || revoked || !getSessionToken()) return
+            verifying = true
             try {
                 const user = await getCurrentUser()
                 if (!cancelled && user.id !== authenticated) window.location.reload()
@@ -137,8 +133,10 @@ export function AuthGate({ children }: AuthGateProps) {
                 if (cancelled) return
 
                 if (err instanceof ApiError && err.status === 401) {
-                    onSessionRevoked()
+                    await onSessionRevoked()
                 }
+            } finally {
+                verifying = false
             }
         }
 
@@ -198,7 +196,7 @@ export function AuthGate({ children }: AuthGateProps) {
                         <p>正在连接 milimili…</p>
                     ) : (
                         <>
-                            <p>暂时无法连接服务器</p>
+                            <p>{state.reason ?? '暂时无法连接服务器'}</p>
                             <div className="w-full max-w-sm px-5">
                                 <ServerConfig />
                             </div>

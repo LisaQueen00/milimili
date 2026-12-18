@@ -20,7 +20,7 @@ from app.realtime.delivery import deliver_to_user
 
 sio = socketio.AsyncServer(
     async_mode="asgi", cors_allowed_origins=sorted(ALLOWED_ORIGINS),
-    cors_credentials=True, max_http_buffer_size=65536,
+    cors_credentials=False, max_http_buffer_size=65536,
 )
 log = logging.getLogger(__name__)
 key_id: str | None = None

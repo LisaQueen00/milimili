@@ -229,7 +229,6 @@ export default function MilimiliApp({
       room.type === 'group'
         ? `${senderName}: ${message.content}`
         : message.content,
-      room.id,
     )
   }
 

@@ -83,12 +83,39 @@ async def main() -> str:
         assert not await authenticate_connection({}, {"token": token})
         assert (await client.post("/users", headers=headers, json=dict(
             username="created", display_name="test", password=password))).status_code == 201
-        cookie = dict(username="regular", password=password, installation_id=str(install))
-        assert (await client.post("/auth/login", json=cookie)).status_code == 403
-        r = await client.post("/auth/login", json=cookie, headers={"Origin": "http://localhost:5173"})
-        assert r.status_code == 200
-        assert (await client.get("/auth/me")).status_code == 200
-        assert (await client.get("/auth/me", headers=one)).status_code == 401
+        legacy = {**credentials, "installation_id": str(install), "auth_mode": "cookie"}
+        origin = "http://localhost:5173"
+        assert (await client.post("/auth/login", json=legacy, headers={"Origin": origin})).status_code == 422
+        cookie = "milimili_session=" + other["Authorization"].split()[1]
+        assert (await client.get("/auth/me", headers={"Cookie": cookie})).status_code == 401
+        assert (await client.get("/auth/me")).status_code == 401
+        assert (await client.get("/auth/me", headers={"Cookie": cookie, **one})).status_code == 401
+        env = {"HTTP_COOKIE": cookie, "HTTP_ORIGIN": origin}
+        assert not await authenticate_connection(env, {"protocol_version": 2})
+        assert not await authenticate_connection(env, {"token": "invalid"})
+        async def sign_in(name, secret):
+            result = await client.post("/auth/login", json={
+                "username": name, "password": secret, "installation_id": str(uuid4()),
+            })
+            assert result.status_code == 200
+            return result.json()
+
+        admin = await sign_in("administrator", password)
+        admin_headers = {"Authorization": "Bearer " + admin["token"]}
+        member = await sign_in("created", password)
+        member_url = "/users/" + member["id"]
+        new_password = secrets.token_hex(20)
+        reset = await client.post(member_url + "/reset-password", headers=admin_headers,
+                                  json={"new_password": new_password})
+        assert reset.status_code == 204
+        old = {"Authorization": "Bearer " + member["token"]}
+        assert (await client.get("/auth/me", headers=old)).status_code == 401
+        member = await sign_in("created", new_password)
+        assert (await client.patch(member_url + "/disable", headers=admin_headers)).status_code == 200
+        disabled = {"Authorization": "Bearer " + member["token"]}
+        assert (await client.get("/auth/me", headers=disabled)).status_code == 401
+        assert not await authenticate_connection({}, {"token": member["token"]})
+        print("PASS password reset and disabled account session rejection")
         for i in range(11):
             r = await client.post("/auth/login", json={
                 **credentials, "username": "m64_unknown",
@@ -96,7 +123,7 @@ async def main() -> str:
             assert r.status_code == (401 if i < 10 else 429)
         print("PASS login limit, management session key refusal")
     await engine.dispose()
-    print("PASS device lifecycle, concurrent login, management restrictions, Cookie/Bearer")
+    print("PASS device lifecycle, concurrent login, management restrictions, Bearer only")
     return password
 
 

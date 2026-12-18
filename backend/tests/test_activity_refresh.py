@@ -43,6 +43,7 @@ async def prepare_session():
             datetime.now(timezone.utc) - timedelta(hours=2)
         )
 
+        login_session.expires_at -= timedelta(days=2)
         await db.commit()
         return token, login_session.id
 
@@ -68,17 +69,13 @@ def main():
             response = client.post(
                 "/test-activity",
                 headers={
-                    "Cookie": f"milimili_session={token}",
+                    "Authorization": f"Bearer {token}",
                 },
             )
 
             print("Activity status:", response.status_code)
-            print(
-                "Cookie refreshed:",
-                "milimili_session="
-                in response.headers.get("set-cookie", ""),
-            )
-
+            assert response.status_code == 200
+            assert "set-cookie" not in response.headers
             session = asyncio.run(inspect_session(session_id))
 
             remaining_days = (
@@ -94,15 +91,14 @@ def main():
             response = client.post(
                 "/test-activity",
                 headers={
-                    "Cookie": f"milimili_session={token}",
+                    "Authorization": f"Bearer {token}",
                 },
             )
 
-            print(
-                "Immediate repeat skipped:",
-                "milimili_session="
-                not in response.headers.get("set-cookie", ""),
-            )
+            assert response.status_code == 200
+            assert "set-cookie" not in response.headers
+            assert 89 < remaining_days <= 90
+            assert asyncio.run(inspect_session(session_id)).expires_at == session.expires_at
     finally:
         asyncio.run(cleanup_session(session_id))
         asyncio.run(engine.dispose())

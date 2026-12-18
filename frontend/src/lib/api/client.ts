@@ -2,10 +2,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
 import { getServerUrl } from '../config/server'
-import {
-  getAuthMode,
-  getSessionToken,
-} from '../auth/session'
+import { getSessionToken } from '../auth/session'
 
 export class ApiError extends Error {
   readonly status: number
@@ -24,32 +21,23 @@ export async function apiRequest<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(options.headers)
-  const authMode = getAuthMode()
 
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
-  if (authMode === 'bearer') {
-    const token = getSessionToken()
-
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`)
-    }
-  }
+  const token = getSessionToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
 
   const url = `${getServerUrl()}${path}`
 
   const requestOptions: RequestInit = {
     ...options,
     headers,
-    credentials: authMode === 'cookie'
-      ? 'include'
-      : 'omit',
+    credentials: 'omit',
   }
 
-  const useNativeTransport =
-    isTauri() && authMode === 'bearer'
+  const useNativeTransport = isTauri()
 
   if (useNativeTransport) {
     headers.set('Origin', '')

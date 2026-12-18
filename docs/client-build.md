@@ -1,6 +1,6 @@
 # 客户端构建与安装
 
-选择 [Web](#web)、[macOS](#macos)、[Windows](#windows) 或 [iOS](#ios)。构建无需启动 Backend，登录和收发测试需要[兼容的 Server](server-deployment.md)。
+当前正式支持并持续维护 [Windows](#windows) 和 [macOS](#macos)。构建无需启动 Backend，登录和收发测试需要[兼容的 Server](server-deployment.md)。
 
 ## 通用准备
 
@@ -16,40 +16,16 @@ pnpm install --frozen-lockfile
 | 目标 | 方式 | 产物或行为 |
 | --- | --- | --- |
 | 开发运行 | `pnpm dev` 或桌面端 `pnpm tauri dev` | 使用本地 Vite，固定端口 5173，二者不要同时启动 |
-| Web 生产构建 | `pnpm build` | TypeScript 检查和 Vite 静态产物 |
+| Tauri 前端资源 | `pnpm build` | TypeScript 检查和 Vite 静态产物 |
 | 原生 Debug 构建 | 下方带 `--debug` 的命令 | 本地调试、真机安装或独立可执行文件 |
 | 原生 Release 构建 | 桌面端使用下方命令去掉 `--debug` | Tauri 的优化构建路径，本文未验证正式发行产物 |
 | 打包与分发 | macOS 示例生成 `.app`，Windows 示例跳过安装包 | 正式签名、公证、安装器和应用商店发布不在本文验证范围内 |
 
-## Web
+## 浏览器调试
 
-本机开发使用 `http://localhost:8000` 作为默认 Server。运行后打开 `http://localhost:5173`。
+浏览器仅用于 UI 开发和自动化测试。运行 `pnpm dev`，打开 `http://localhost:5173`，使用[本机开发配置](server-deployment.md#本机开发)。Fetch 和 JavaScript Socket.IO 使用内存中的 Bearer Token，刷新后需要重新登录。调试环境不发送系统通知。
 
-```bash
-pnpm dev
-```
-
-默认使用 Cookie。需要使用 Bearer 时，可在启动前设置环境变量。浏览器中的 Bearer Token 仅保存在内存，刷新页面后需重新登录。两种模式都受浏览器跨域策略限制。
-
-```bash
-VITE_AUTH_MODE=bearer pnpm dev
-```
-
-PowerShell 等效命令如下。
-
-```powershell
-$env:VITE_AUTH_MODE = "bearer"
-pnpm dev
-```
-
-构建并本地预览静态文件时，在新终端进入 `frontend/` 后执行以下命令。
-
-```bash
-pnpm build
-pnpm preview
-```
-
-使用终端显示的预览地址。要测试登录，将该来源加入测试 Server 的 `ALLOWED_ORIGINS`。正式 Web 部署将 `dist/` 内容发布到 HTTPS 站点，另行配置 API 入口。`VITE_API_BASE_URL` 可在启动或构建前设置默认地址。`VITE_*` 值对客户端可见，禁止放入凭证。
+`VITE_API_BASE_URL` 可指定默认 Server，不要在客户端环境变量中存放凭据。原生应用使用 Tauri HTTP 和 Rust Socket.IO。构建产生的 `dist/` 随应用打包，无需单独发布站点。
 
 ## macOS
 
@@ -75,6 +51,8 @@ pnpm tauri build --debug --no-bundle
 
 ## iOS
 
+iOS 暂停主动维护，保留现有工程、平台适配和构建能力。以下步骤供按需构建时参考。当前里程碑不要求 iOS 构建或实机验收。
+
 在 Mac 上准备完整 Xcode、iOS SDK、CocoaPods、XcodeGen 和 Apple 开发签名账号。在 Xcode 中登录开发账号，连接并信任 iPhone，开启设备的开发者模式。
 
 ```bash
@@ -90,9 +68,9 @@ pnpm tauri ios build --debug --open
 
 ## 连接与升级
 
-Web、macOS、Windows 和 iOS 应从与 Server 配套的版本构建。升级时发布完整的 Web `dist/`（含按需加载的渲染模块），重新构建并安装各原生客户端。更新 Web 站点不会替换已安装应用内的前端资源。
+Windows 和 macOS 客户端应从与 Server 配套的版本构建，升级时重新安装相应应用。按需构建 iOS 时也应核对协议兼容性。
 
-**通信与历史。** M6.5 实时连接要求 Socket Protocol 2。旧客户端无法连接新版信箱，新客户端也不提供旧握手降级。Envelope 1 兼容范围限于旧加密文本和原信封重试。保留原浏览器站点数据和原生应用数据，关闭旧标签页后再启动新版，避免阻塞 IndexedDB 升级。
+**通信与历史。** M6.5 实时连接要求 Socket Protocol 2。旧客户端无法连接新版信箱，新客户端也不提供旧握手降级。Envelope 1 兼容范围限于旧加密文本和原信封重试。保留原生应用数据。旧浏览器历史保留在原站点的本地存储中，不会自动迁入应用。
 
 - **地址。** 在登录页填写 Server 根地址，例如 `https://im.example.com`。不接受用户名、密码、子路径、查询参数或片段。已保存的地址优先于构建默认值。仅 `localhost` 和 `127.0.0.1` 支持 HTTP，且需开启[本机开发配置](server-deployment.md#本机开发)。
 - **凭证。** 原生客户端使用 Bearer Session，按 Server 通过 Apple Keychain 或 Windows 凭据管理器保存 Token。客户端在安全上下文中获取部署共享密钥并导入 Web Crypto，聊天密钥仅驻留内存。
@@ -102,7 +80,7 @@ Web、macOS、Windows 和 iOS 应从与 Server 配套的版本构建。升级时
 
 ## 安装后检查
 
-构建成功只说明生成了对应产物。逐平台连接目标 Server，检查实际 WebView 中的解密、离线补收、结构化消息显示、表单提交与反馈。iOS 还需在签名安装后的实体设备上验证网络入口、键盘和触控。
+构建成功只说明生成了对应产物。在 Windows 和 macOS 上分别连接目标 Server，检查实际 WebView 中的解密、离线补收、结构化消息显示、表单提交与反馈。如需验证 iOS，请在签名安装后的实体设备上检查网络入口、键盘和触控。
 
 1. 使用两个测试账号互发含中文和 emoji 的私聊、群聊，核对预览、搜索、未读和送达回执。
 2. 断网或挂起一端，另一端发送多条消息。恢复后检查排序和重复显示。屏蔽时确认该设备不产生送达回执。
@@ -114,7 +92,6 @@ Web、macOS、Windows 和 iOS 应从与 Server 配套的版本构建。升级时
 
 | 平台及系统版本 | 客户端版本与 WebView | 已构建 | 已启动 | 已操作场景 | 预期与实际差异 |
 | --- | --- | --- | --- | --- | --- |
-| Web | | | | | |
 | macOS | | | | | |
 | Windows | | | | | |
-| iOS | | | | | |
+| iOS（可选） | | | | | |

@@ -5,11 +5,9 @@ import {
   sendNotification,
 } from '@tauri-apps/plugin-notification'
 
-import * as browser from './browser'
-
 export async function requestNotificationPermission() {
   if (!isTauri()) {
-    return browser.requestNotificationPermission()
+    return 'unsupported'
   }
 
   if (await isPermissionGranted()) {
@@ -26,21 +24,15 @@ export function getNotificationPermissionError(
     return '当前客户端不支持系统通知'
   }
 
-  return isTauri()
-    ? '请在系统设置中允许 milimili 发送通知'
-    : '请在浏览器设置中允许消息通知'
+  return '请在系统设置中允许 milimili 发送通知'
 }
 
 export async function notifyMessage(
   title: string,
   body: string,
-  conversationId: string,
 ): Promise<void> {
   try {
-    if (!isTauri()) {
-      browser.notifyMessage(title, body, conversationId)
-      return
-    }
+    if (!isTauri()) return
 
     if (!(await isPermissionGranted())) return
 

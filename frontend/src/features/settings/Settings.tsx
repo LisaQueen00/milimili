@@ -121,7 +121,7 @@ export function Settings({
       {index === 3 && (
         <>
           <p className="text-sm text-muted">
-            选择适合你的配色，偏好会保存在此浏览器中。
+            选择适合你的配色，偏好会保存在本设备上。
           </p>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(90px,1fr))] gap-3">
             {(Object.keys(themes) as Theme[]).map((key) => (

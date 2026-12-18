@@ -93,6 +93,8 @@ if [[ "${1:-}" == pressure ]]; then
 fi
 if [[ "${1:-}" == browser-auth ]]; then
   uv run --locked python -m tests.test_devices
+  uv run --locked python -m tests.test_origin_cors
+  uv run --locked python -m tests.test_activity_refresh
 elif [[ "${1:-}" != quick ]]; then
 uv run --locked python -m tests.test_mailbox_capacity
 uv run --locked python -m tests.test_devices

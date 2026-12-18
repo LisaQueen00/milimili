@@ -8,7 +8,6 @@ export async function start({base,port,cid, onError}) {
     configFile: false, envFile: false, logLevel: 'silent',
     optimizeDeps: { include: ['react-dom/client','lucide-react','@a2ui/react','@a2ui/web_core','@a2ui/web_core/catalogs/basic/v1','socket.io-client','dexie','zod','katex','react-markdown','echarts/core','echarts/charts','echarts/components','echarts/renderers'] },
     define: {
-      'import.meta.env.VITE_AUTH_MODE': JSON.stringify('bearer'),
       'import.meta.env.VITE_API_BASE_URL': JSON.stringify(base),
     },
     server: { host: '127.0.0.1', port: Number(port), strictPort: true, hmr: false },
