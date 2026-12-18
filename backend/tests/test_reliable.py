@@ -96,8 +96,22 @@ async def main() -> None:
         token = await login(sender)
         headers = {"Authorization": "Bearer " + token}
         key = (await http.post("/auth/chat-key", headers=headers)).json()
+        if not os.environ.get("RESOURCE_ROOT"):
+            assert "resource_limits" not in key and key["socket_protocol"] == 3
+            assert (await http.post("/resources/uploads", headers=headers, json={})).status_code == 404
+            print("PASS disabled resources")
         cid = (await http.post("/conversations/direct", headers=headers,
                                json={"target_user_id": str(receiver.id)})).json()["id"]
+        if os.getenv("M66_CLIENT"):
+            import json
+            users = [dict(id=str(sender.id), token=token), dict(id=str(receiver.id), token=await login(receiver))]
+            proc = await asyncio.create_subprocess_exec(
+                "node", "tests/resource-client.mjs", cwd="../frontend", stdin=-1)
+            await proc.communicate(json.dumps(dict(
+                base=base, port=os.environ["M64_WEB_PORT"], cid=cid, users=users,
+            )).encode())
+            assert proc.returncode == 0
+            return
         if os.getenv("RESOURCE_ROOT"):
             from tests.test_resources import exercise
             await exercise(http, headers, key, cid, sender, receiver, login, connect, get, token)

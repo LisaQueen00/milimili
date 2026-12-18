@@ -1,4 +1,4 @@
-export const socketProtocol = 3
+export const socketProtocol = import.meta.env.VITE_RESOURCES === '1' ? 4 : 3
 export const maxContentBytes = 30720
 const headerSize = 3
 const gzip = 1

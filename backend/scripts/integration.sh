@@ -70,6 +70,10 @@ async def check():
 asyncio.run(check())
 CHECK
 uv run --locked python -m scripts.init_chat_key
+if [[ "${1:-}" == resource-client ]]; then
+  RESOURCE_CHUNK_BYTES=65536 RESOURCE_MAX_BYTES=4194304 M66_CLIENT=1 uv run --locked --group dev python -m tests.test_resources
+  exit
+fi
 if [[ "${1:-}" == resources ]]; then
   uv run --locked --group dev python -m tests.test_resources
   exit

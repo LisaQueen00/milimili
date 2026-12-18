@@ -186,6 +186,8 @@ uv run --locked --no-dev alembic current
 | RESOURCE_TOTAL_BYTES / RESOURCE_FREE_BYTES | 10737418240 / 5368709120 | 全部密文额度与磁盘保留量 |
 | RESOURCE_CHUNK_BYTES | 1048576 | 原始分块字节数，最多 16 MiB，已有资源保留原规格 |
 
+资源开发实例配套使用[Protocol 4 客户端](client-build.md#文件资源开发验收)。启用后 `/auth/chat-key` 同时返回只读资源参数。变更分块配置不影响已有上传的分块规格。勿将本接口响应写入日志。
+
 ## 备份与恢复
 
 在 `infrastructure/` 执行，项目名替换为实际值。备份目录应位于仓库外且仅备份用户可访问。

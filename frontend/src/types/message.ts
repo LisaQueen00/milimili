@@ -88,7 +88,7 @@ export type DeliveryStore = Record<
 >
 
 export interface Envelope {
-  protocol_version: 1 | 2 | 3
+  protocol_version: 1 | 2 | 3 | 4
   key_id: string
   nonce: string
   ciphertext: string

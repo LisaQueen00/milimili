@@ -70,13 +70,34 @@ pnpm tauri ios build --debug --open
 
 Windows 和 macOS 客户端应从与 Server 配套的版本构建，升级时重新安装相应应用。按需构建 iOS 时也应核对协议兼容性。
 
-**通信与历史。** 实时连接要求 Socket Protocol 3。WebView 必须支持严格 gzip 解压，缺少压缩能力时仍可发送 Envelope 2。旧服务器缺少版本声明时客户端停止连接并提示升级。旧客户端无法连接新版信箱，新客户端也不提供旧握手降级。Envelope 1 兼容范围限于旧加密文本和原信封重试。保留原生应用数据。旧浏览器历史保留在原站点的本地存储中，不会自动迁入应用。
+**通信与历史。** 默认构建使用 Socket Protocol 3，资源构建仅使用 Socket Protocol 4。WebView 必须支持严格 gzip 解压，缺少压缩能力时仍可发送 Envelope 2。旧服务器缺少版本声明时客户端停止连接并提示升级。旧客户端无法连接新版信箱，新客户端也不提供旧握手降级。Envelope 1 兼容范围限于旧加密文本和原信封重试。保留原生应用数据。旧浏览器历史保留在原站点的本地存储中，不会自动迁入应用。
 
 - **地址。** 在登录页填写 Server 根地址，例如 `https://im.example.com`。不接受用户名、密码、子路径、查询参数或片段。已保存的地址优先于构建默认值。仅 `localhost` 和 `127.0.0.1` 支持 HTTP，且需开启[本机开发配置](server-deployment.md#本机开发)。
 - **凭证。** 原生客户端使用 Bearer Session，按 Server 通过 Apple Keychain 或 Windows 凭据管理器保存 Token。客户端在安全上下文中获取部署共享密钥并导入 Web Crypto，聊天密钥仅驻留内存。
-- **本地迁移。** 首次打开数据库时自动升级至 Dexie v3。保留原设备身份，补收条件见[消息协议](message-protocol.md#upgrade)。从旧明文版本升级后需重新登录，旧版未确认发送记录保留，不自动重发。
+- **本地迁移。** 首次打开数据库时自动升级至 Dexie v4。保留原设备身份，补收条件见[消息协议](message-protocol.md#upgrade)。从旧明文版本升级后需重新登录，旧版未确认发送记录保留，不自动重发。
 - **设备时间。** UUIDv7 首次请求须在生成后 30 天内且不能超前超过 5 分钟。
 - **本地数据。** 历史按 Server 和账号保存在本地。隐藏会话保留记录，清除记录不会触发云端恢复。主动退出最后一个有效 Session 会停用当前设备代次，测试离线补收时应断网而非退出。
+
+## 文件资源开发验收
+
+在[启用资源](server-deployment.md#文件资源)的独立开发实例上使用两个普通测试账号。客户端默认构建为 Protocol 3。仅在配套实例使用下列命令，从 frontend 目录启动 Protocol 4。每个构建只发送一个握手版本。
+
+macOS 终端：
+
+```sh
+VITE_RESOURCES=1 pnpm tauri dev
+```
+
+Windows PowerShell：
+
+```powershell
+$env:VITE_RESOURCES = '1'
+pnpm tauri dev
+```
+
+在双方设备上打开同一测试会话。展开「文件传输测试」，从 Finder 或资源管理器拖入单个合成文件，点击发送。观察上传、自动下载和独立确认，测试暂停、恢复、取消、断网重连及退出后重开。重复发送相同内容，核对新资源 ID 和同账号物理对象复用。切换账号后检查隔离。测试面板只在 Tauri 开发模式显示，不随发行包开放。
+
+仓库根目录可执行 `bash backend/scripts/integration.sh resource-client`。该测试在独立实例使用 Chromium、测试 IPC 桥及 Rust 文件引擎，不涵盖系统凭据、窗口拖放与原生 WebView 实机验收。
 
 ## 安装后检查
 

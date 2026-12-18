@@ -15,7 +15,7 @@ export async function sendMessage(
   return emitWithAck<SendMessageResult>(
     'conversation:send',
     { conversation_id, client_message_id, operation, target_message_id,
-      revision, source_action_id, closed, envelope },
+      revision, source_action_id, closed, resource_ids: payload.resource_ids, envelope },
   )
 }
 

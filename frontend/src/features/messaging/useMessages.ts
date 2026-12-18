@@ -18,6 +18,7 @@ import { MilimiliDatabase } from '../../lib/storage/database'
 import { persist } from '../../lib/storage/inbox'
 import { syncReceipts, transmit } from '../../lib/storage/transmit'
 import { clientId, encrypt, decrypt } from '../../lib/crypto/envelope'
+import { releaseDownloads, startTransfers } from '../../lib/resources/tasks'
 import {
 
   loadMessages,
@@ -82,6 +83,7 @@ export function useMessages(
     const context: StorageContext = { db, ready: false }
 
     storage.current = context
+    const stopTransfers = startTransfers(db, currentUserId)
 
     // 恢复上次未完成的发送状态
     const initialization = db.transaction(
@@ -145,7 +147,7 @@ export function useMessages(
         if (!isActive(context)) return
         const viewing = activeConversation.current === message.conversation_id &&
           document.visibilityState === 'visible' && document.hasFocus()
-        const saved = await persist(db, currentUserId, message, viewing)
+        const saved = await persist(db, currentUserId, message, viewing, undefined, event)
         if (!isActive(context)) return
         if (saved.notify) {
           try {
@@ -155,6 +157,7 @@ export function useMessages(
           }
         }
         const ack = await acknowledgeMessage(message.id, saved.outcome)
+        if (ack.ok && message.attachments && isActive(context)) await releaseDownloads(db, message.id)
         if (!ack.ok && isActive(context)) setStorageError('消息确认未完成，请检查连接')
       } catch {
         if (isActive(context)) setStorageError('消息解密、保存或确认失败，将等待重新投递')
@@ -219,6 +222,7 @@ export function useMessages(
 
     return () => {
       storage.current = null
+      stopTransfers()
       context.ready = false
 
       socket.off('conversation:event', onMessage)

@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import type { LocalFile, Reference, Transfer } from '../resources/model'
 import type {
   Message, Outcome,
   OutgoingMessage,
@@ -13,6 +14,9 @@ export interface LocalPreference {
 }
 
 export class MilimiliDatabase extends Dexie {
+  localResources!: Table<LocalFile, string>
+  resourceReferences!: Table<Reference, string>
+  transferTasks!: Table<Transfer, string>
   pendingUpdates!: Table<Message & { target_message_id: string }, string>
   surfaceDrafts!: Table<{
     message_id: string
@@ -57,6 +61,11 @@ export class MilimiliDatabase extends Dexie {
     this.version(3).stores({
       pendingUpdates: 'id, [target_message_id+revision], target_message_id, conversation_id, expires_at',
       surfaceDrafts: '[message_id+surface_id], message_id, conversation_id',
+    })
+    this.version(4).stores({
+      localResources: 'sha256',
+      resourceReferences: 'id, message, conversation, sha256',
+      transferTasks: 'id, conversation, state, remote, file.sha256',
     })
   }
 }

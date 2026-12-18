@@ -2,6 +2,7 @@ from base64 import b64decode, b64encode
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
+from app.core.config import RESOURCE_REFERENCES
 
 from pydantic import ValidationInfo, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -41,7 +42,7 @@ class Send(BaseModel):
     revision: int = Field(default=0, strict=True, ge=0, le=2147483647)
     source_action_id: UUID | None = None
     closed: bool = Field(default=False, strict=True)
-    resource_ids: list[str] = Field(default_factory=list, max_length=16, exclude_if=lambda ids: not ids)
+    resource_ids: list[str] = Field(default_factory=list, max_length=RESOURCE_REFERENCES, exclude_if=lambda ids: not ids)
 
     @field_validator("resource_ids")
     @classmethod

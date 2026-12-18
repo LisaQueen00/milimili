@@ -39,7 +39,7 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 
 ## Compression
 
-客户端检查 `/auth/chat-key` 响应中的整数 `socket_protocol` 为 3，并测试本机 gzip 解码器能拒绝尾随数据和串联成员。不兼容时停止连接并提示升级。服务端独立拒绝非 3 握手，返回 `protocol_upgrade_required`，不启动消费。此版本要求适用于所有设备。
+客户端检查 `/auth/chat-key` 响应中的整数 `socket_protocol` 与构建指定的 3 或 4 一致，并测试本机 gzip 解码器能拒绝尾随数据和串联成员。不兼容时停止连接并提示升级。服务端独立拒绝不匹配的握手，返回 `protocol_upgrade_required`，不启动消费。此版本要求适用于所有设备。
 
 先将 Content 1 编码成 UTF-8 JSON，检查原文不超过 30720 字节。满 512 字节时用原生 CompressionStream 尝试 gzip。将 3 字节头计入压缩长度，至少省 64 字节且至少省原长的 10%，并检查含 GCM 标签和 Base64 补齐的密文字段收益。两版外层 JSON 字段等长。无收益、压缩不可用或失败时直接加密原文为 Envelope 2。
 
@@ -64,7 +64,7 @@ Envelope 3 的 AES-GCM 明文依次是算法字节 `0x01`、原文长度（无�
 
 ## Persistence
 
-`conversation:event` 附带服务端 ID、发送人、Sequence、创建时间与原消息到期时间。Dexie v3 按 Server 和账号隔离。客户端在同一事务保存最新状态、必要的待处理事件、去重结果和未读变化。成功提交后发送 `message:ack`，Backend 保存设备结果后再确认 Broker。只有创建消息的有效接收设备确认保存会产生用户级送达回执。
+`conversation:event` 附带服务端 ID、发送人、Sequence、创建时间与原消息到期时间。Dexie v4 按 Server 和账号隔离。客户端在同一事务保存最新状态、必要的待处理事件、去重结果和未读变化。成功提交后发送 `message:ack`，Backend 保存设备结果后再确认 Broker。只有创建消息的有效接收设备确认保存会产生用户级送达回执。
 
 - 创建消息无法渲染时保留可用摘要。认证通过但正文非法时记录 `rejected_invalid_content`。本机屏蔽及历史清理对应 `discarded_by_local_policy` 和 `discarded_by_history_policy`。解密、运行模块加载或本地事务失败时不提前确认。
 - 每条消息独立使用 MessageProcessor。客户端从公开组件模型、数据模型和 Surface ID 生成可重建的完整快照。快照保留协议和 Catalog 版本，公共版本保存在消息记录。离屏时卸载运行态，返回后从本地重建。
