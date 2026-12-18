@@ -20,10 +20,10 @@ const webSocket = io(getServerUrl(), {
   auth: (callback) => {
     if (getAuthMode() === 'bearer') {
       callback({
-        token: getSessionToken(), protocol_version: 1, account: activeAccount(),
+        token: getSessionToken(), protocol_version: 2, account: activeAccount(),
       })
     } else {
-      callback({ protocol_version: 1, account: activeAccount() })
+      callback({ protocol_version: 2, account: activeAccount() })
     }
   },
 

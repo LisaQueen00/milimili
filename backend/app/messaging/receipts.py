@@ -37,18 +37,19 @@ async def confirm(sid: UUID, ack: Confirmation) -> tuple[bool, UUID, dict[str, s
         if not child or not parent or not await valid_route(db, child):
             raise Rejected("receipt_not_available")
         record = await db.get(Acceptance, ack.message_id)
-        if child.state in ("done", "discarded_by_local_policy"):
+        if child.state in ("done", "discarded_by_local_policy", "discarded_by_history_policy",
+                           "rejected_invalid_content"):
             expected = "saved" if child.state == "done" else child.state
             if ack.outcome != expected:
                 raise Rejected("receipt_not_available")
             return True, record.sender_id, None
         if child.state != "offered":
             raise Rejected("receipt_not_available")
-        if ack.outcome == "discarded_by_local_policy":
+        if ack.outcome != "saved":
             child.state = ack.outcome
             return False, record.sender_id, None
         child.state = "done"
-        if record.sender_id != child.user_id and not parent.delivered_at:
+        if not record.target_message_id and record.sender_id != child.user_id and not parent.delivered_at:
             parent.delivered_at = datetime.now(timezone.utc)
             return False, record.sender_id, receipt(record, parent)
         return False, record.sender_id, None

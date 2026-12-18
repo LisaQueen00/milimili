@@ -10,6 +10,8 @@ from app.db.base import Base
 class Acceptance(Base):
     __tablename__ = "message_acceptances"
     __table_args__ = (
+        Index("ix_operation_target", "target_message_id", "operation", "revision",
+              postgresql_where=text("target_message_id IS NOT NULL")),
         Index("ix_pending_outbox", "created_at", postgresql_where=text("outbox IS NOT NULL")),
         UniqueConstraint("sender_id", "conversation_id", "client_message_id"),
         UniqueConstraint("conversation_id", "sequence"),
@@ -19,6 +21,13 @@ class Acceptance(Base):
     sender_membership_id: Mapped[UUID | None]
     conversation_id: Mapped[UUID]
     client_message_id: Mapped[UUID]
+    operation: Mapped[str] = mapped_column(server_default="message.create")
+    target_message_id: Mapped[UUID | None]
+    source_action_id: Mapped[UUID | None]
+    origin_device: Mapped[UUID | None]
+    origin_generation: Mapped[int | None]
+    revision: Mapped[int] = mapped_column(server_default="0")
+    closed: Mapped[bool] = mapped_column(server_default="false")
     fingerprint: Mapped[bytes]
     sequence: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(True))

@@ -10,9 +10,12 @@ import type {
 export async function sendMessage(
   payload: SendMessagePayload, envelope: Envelope,
 ): Promise<SendMessageResult> {
+  const { conversation_id, client_message_id, operation, target_message_id,
+    revision, source_action_id, closed } = payload
   return emitWithAck<SendMessageResult>(
     'conversation:send',
-    { conversation_id: payload.conversation_id, client_message_id: payload.client_message_id, envelope },
+    { conversation_id, client_message_id, operation, target_message_id,
+      revision, source_action_id, closed, envelope },
   )
 }
 

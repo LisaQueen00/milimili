@@ -1,0 +1,63 @@
+# 消息协议
+
+milimili 使用同一条可靠链路承载文本、富文本、结构化界面和交互。Backend 处理路由和授权，组件和输入值只在客户端解密。加密沿用部署级共享密钥，服务端管理和分发密钥，不提供严格端到端加密。
+
+## Upgrade
+
+客户端与服务端配套升级。Socket.IO 握手携带整数 `protocol_version: 2`。旧握手在绑定信箱前被拒绝。保留原数据库、信箱卷、密钥、安装身份和客户端站点数据。不要通过删除积压或代替客户端 ACK 完成升级。
+
+- Envelope 1 仅用于已有加密文本及原信封重试，AAD 为 `[1,key_id,conversation_id,client_message_id,sender_id]`。
+- 新客户端使用 Envelope 2。旧设备在原代次、成员资格及 30 天有效期内升级后可补收兼容消息。升级不会延长期限。旧记录没有可信来源设备时不允许追加操作。
+- 旧明文客户端必须先升级。历史记录保留在原设备，旧版未确认且没有加密信封的发送记录保留供用户判断，不自动重发。启用新操作后不要直接回退到只理解旧协议的客户端或服务端。
+
+升级验收时，在隔离实例中让接收设备离线，先写入一条 Envelope 1 文本。用该设备的原 Session 尝试旧版握手，应被拒绝。再用同一 Session 以 Socket Protocol 2 连接，核对消息 ID 和完整信封与发布时一致。实际客户端解密并完成本地事务后才可确认。仓库根目录的 `bash backend/scripts/integration.sh a2ui` 覆盖握手、原信封比对和确认，旧文本的浏览器解密由 `all` 套件单独覆盖。
+
+## Envelope
+
+`conversation:send` 携带 `conversation_id`、`client_message_id`、`envelope` 及下表中的路由字段。账号和设备来自服务端认证 Session。`envelope` 含 `protocol_version`、`key_id`、`nonce`、`ciphertext`。每次新发送用 Web Crypto 生成随机 12 字节 nonce，AES-256-GCM 认证标签为 128 位，nonce 和附带标签的密文使用标准 Base64。
+
+以下数组以不带空格的 JSON 序列化并编码为 UTF-8，作为第二版 AAD。UUID 使用标准小写连字符形式。
+
+```text
+[2,key_id,conversation_id,client_message_id,sender_id,operation,target_message_id,revision,source_action_id,closed]
+```
+
+缺省操作为 `message.create`，未使用的 ID 为 `null`，初始版本为 `0`，`closed` 默认为 `false`。同一发送重试必须复用原 UUIDv7、路由和加密信封。会话锁串行化资格、版本、Sequence 与 Outbox 入账。容量不足或结果不确定时保留原待发记录，`pending` 不代表永久失败。
+
+| operation | target_message_id | revision | 接收范围 |
+| --- | --- | --- | --- |
+| `message.create` | 空 | 0 | 当前成员及生产账号其他有效设备 |
+| `message.update` | 原消息 ID | 上一公共版本加一 | 原有资格仍有效的接收者和生产账号其他原设备 |
+| `message.action` | 原消息 ID | 操作所见的当前公共版本 | 原生产账号的原设备，含创建设备 |
+| `message.feedback` | 原消息 ID | 从 1 开始，按 `source_action_id` 独立递增 | 仅原动作发起账号具备原投递资格的设备 |
+
+每次操作都有独立的服务端 ID、会话 Sequence 和投递账本。操作不产生独立聊天气泡，不改变原消息 Sequence。私人操作可能让其他客户端看到不连续的 Sequence。只有公共 Revision 用于判断公共更新缺口。
+
+服务端根据原消息、Session、成员资格标识和设备代次校验路由。只有原生产账号可更新或反馈。动作发起设备必须已获原投递，生产账号不能以接收人身份操作自己的卡片。私人反馈必须引用本消息下的动作服务端 ID，生产方不可指定目标账号。用户层交接尚未完成时，后续分发等待原计划确定。新加入成员、离开后重入的成员和替换的设备代次不继承旧计划。
+
+## Content
+
+信封内为 UTF-8 JSON，包含 `version: 1`、与 AAD 一致的 `operation`、`type` 和非空 `content`。`content` 最多 4096 个 JavaScript 字符单元，用于文本、Markdown 或结构化内容的预览、通知、复制、搜索与降级摘要。表单值不应写入摘要。
+
+| 类型或操作 | 加密正文的其余字段 |
+| --- | --- |
+| `text` | 无 |
+| `rich_text` | 用受限 Markdown 展示 `content` |
+| `a2ui` 创建 | `ui` 含 `version: "1.0"` 和 `messages`，参见[组件目录](component-catalog.md) |
+| 公共更新 | `type: "a2ui"`，`mode` 为 `delta` 或 `snapshot`，`ui` 携带增量或全部 Surface 的完整替换 |
+| 交互动作 | `type: "a2ui"`，`action` 含 `surface`、`component`、`name`、`values` |
+| 私人反馈 | `type: "a2ui"`，`feedback` 含 `status` 和非空 `text`，状态为 `pending`、`accepted` 或 `rejected` |
+
+`submit`、`confirm`、`select`、`cancel` 只产生加密请求。提交时校验上下文类型、大小及 submit 的非空字符串和数组。每台设备对同一条消息同时等待一项操作，收到终态后可以重新操作。网络重试沿用原身份。不同设备独立提交可能产生不同动作 ID。业务方须按动作 ID 幂等处理，并自行校验动作、参数及业务上的一次性约束。客户端不会替生产方执行动作。信箱接受不代表业务方已处理。
+
+## Persistence
+
+`conversation:event` 附带服务端 ID、发送人、Sequence、创建时间与原消息到期时间。Dexie v3 按 Server 和账号隔离。客户端在同一事务保存最新状态、必要的待处理事件、去重结果和未读变化。成功提交后发送 `message:ack`，Backend 保存设备结果后再确认 Broker。只有创建消息的有效接收设备确认保存会产生用户级送达回执。
+
+- 创建消息无法渲染时保留可用摘要。认证通过但正文非法时记录 `rejected_invalid_content`。本机屏蔽及历史清理对应 `discarded_by_local_policy` 和 `discarded_by_history_policy`。解密、运行模块加载或本地事务失败时不提前确认。
+- 每条消息独立使用 MessageProcessor。客户端从公开组件模型、数据模型和 Surface ID 生成可重建的完整快照。快照保留协议和 Catalog 版本，公共版本保存在消息记录。离屏时卸载运行态，返回后从本地重建。
+- 增量按连续版本应用，过早到达的操作进入 `pendingUpdates`。遇到缺口或不能应用的增量时保留最后有效状态。生产方可发送下一公共版本的完整替换；接收方可以越过缺口，不需要服务端快照。反馈按动作 ID 保存最新版本，旧反馈不覆盖新反馈。
+- `surfaceDrafts` 仅属于本设备。按消息、Surface、组件 ID、类型和绑定路径恢复兼容输入。生产方修改同一路径时提示并优先保留本机草稿。成功反馈只清理本次动作上下文直接绑定、提交值匹配且未再次编辑的字段。未提交的字段继续保留。清除历史同时删除待处理内容和草稿，保留有限期去重标识。
+- 所有操作共用原消息开始的 30 天期限，生产方可通过公共更新的 `closed: true` 提前结束。到期或关闭后保留本地历史和最后快照，停止交互。投递账本沿用现有清理周期，默认 37 天。
+
+完整加密前正文及规范化快照各限 30 KiB，动作和单 Surface 草稿各限 8 KiB。待补齐操作每条消息最多 32 条、每个本地库最多 256 条，满额时不确认无法保存的事件。密文含标签最多 32 KiB，Socket.IO 请求和 Stream 单消息上限均为 64 KiB。沿用原 Outbox 与信箱容量背压。

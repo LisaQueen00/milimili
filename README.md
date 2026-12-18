@@ -26,6 +26,7 @@ milimili 是一个自托管即时通信系统。你可以在自己的服务器�
 flowchart TB
     subgraph Client["客户端"]
         App["Web · macOS · Windows · iOS"] <--> Local[("本地历史与待发队列")]
+        App <--> UI["A2UI Runtime · Component Catalog"]
     end
     App <-->|HTTPS / WSS| Backend["Backend · FastAPI + Socket.IO"]
     Backend <-->|事务与投递进度| DB[("PostgreSQL 18<br/>Transactional Outbox")]
@@ -59,6 +60,10 @@ flowchart TB
 **重投与排序。** 在有效期和投递资格内，信箱采用至少一次投递。断线或确认丢失可能触发重投。客户端按消息 ID 幂等处理，按会话内业务序号排序。
 
 **容量与背压。** 入站水位默认设为 Stream 容量的 70%，为设备分发留出空间。空间不足时，未完成的计划保留进度，容量释放后继续。Outbox 达到数量或字节上限时，客户端保留原待发记录并重试。
+
+**结构化消息。** 客户端解密后渲染文本、受限 Markdown 或 A2UI 1.0 界面。[Component Catalog](docs/component-catalog.md) 提供 21 个组件，可组合表单、表格、图表和公式。普通聊天输入框仍发送文本。
+
+界面创建、公共更新、用户操作与私人反馈共用两级信箱。公共增量和完整快照更新原气泡，私人反馈按动作独立计版。客户端在本机保存最新快照和表单草稿。
 
 ## Data and security boundaries
 
@@ -106,6 +111,8 @@ pnpm dev
 | --- | --- |
 | [Server deployment](docs/server-deployment.md) | 首次安装、网络入口、版本升级、备份恢复与容量排障 |
 | [macOS deployment](docs/deployment-macos.md) | 配置 LaunchDaemon、隔离多个实例、管理常驻服务与检查重启恢复 |
+| [Message protocol](docs/message-protocol.md) | 协议升级、加密信封、操作授权和快照恢复 |
+| [Component catalog](docs/component-catalog.md) | 结构化内容示例、组件约束和扩展方式 |
 | [Client build](docs/client-build.md) | 运行 Web，构建和安装 macOS、Windows、iOS 客户端 |
 
 ## Integration testing
@@ -116,6 +123,7 @@ pnpm dev
 
 ```bash
 bash backend/scripts/integration.sh all       # 功能集成
+bash backend/scripts/integration.sh a2ui      # 结构化消息与多设备交互，需 Chromium
 bash backend/scripts/integration.sh handoff   # 发布确认与数据库故障恢复
 bash backend/scripts/integration.sh pressure  # 容量与背压
 bash backend/scripts/integration.sh load      # 消息负载

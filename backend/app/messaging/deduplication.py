@@ -6,7 +6,8 @@ from app.messaging.models import Send
 
 
 def fingerprint(request: Send) -> bytes:
-    return sha256(request.envelope.model_dump_json().encode()).digest()
+    data = request.envelope if request.envelope.protocol_version == 1 else request
+    return sha256(data.model_dump_json().encode()).digest()
 
 
 def fresh(identifier: UUID, now: datetime) -> bool:

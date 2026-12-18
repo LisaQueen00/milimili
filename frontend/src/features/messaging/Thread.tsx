@@ -91,24 +91,47 @@ export function Thread({
   }
 
   const group = chat.type === 'group'
+  const hasMessages = messages.length > 0
   const stream = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
 
   useLayoutEffect(() => {
     const el = stream.current
-    if (!el || search !== null) return
+    if (!el || !hasMessages || search !== null) return
 
+    let lastTop = 0
     function scrollToBottom() {
-      if (el) el.scrollTop = el.scrollHeight
+      if (!el) return
+      el.scrollTop = el.scrollHeight
+      lastTop = el.scrollTop
     }
 
     scrollToBottom()
 
-    const observer = new ResizeObserver(scrollToBottom)
+    let pinned = true
+    function trackScroll() {
+      if (!el) return
+      // A queued scroll event can arrive after asynchronous content has grown.
+      // Only upward movement leaves follow mode, not an increased bottom gap.
+      const top = el.scrollTop
+      const atBottom = el.scrollHeight - top - el.clientHeight <= 1
+      // A shrinking card can clamp the reader to a temporary bottom.
+      if (top > lastTop && atBottom) pinned = true
+      else if (top < lastTop && !atBottom) pinned = false
+      lastTop = top
+    }
+    el.addEventListener('scroll', trackScroll)
+    // Appends resize the same list. Keep the reader’s follow state across them.
+    const observer = new ResizeObserver(() => {
+      if (pinned && el.scrollHeight - el.clientHeight > el.scrollTop + 1) scrollToBottom()
+    })
     observer.observe(el)
-
-    return () => observer.disconnect()
-  }, [chat.id, messages.length, search])
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => {
+      el.removeEventListener('scroll', trackScroll)
+      observer.disconnect()
+    }
+  }, [chat.id, hasMessages, search])
 
   useLayoutEffect(() => {
     if (!target) return

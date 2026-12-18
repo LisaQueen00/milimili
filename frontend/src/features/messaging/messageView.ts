@@ -6,6 +6,7 @@ import type {
 } from '../../types/message'
 
 export interface MessageView {
+  record?: Message
   key: string
   messageId?: string
   clientMessageId: string
@@ -34,6 +35,7 @@ export function toMessageViews(
     const mine = message.sender_id === currentUserId
 
     return {
+      record: message,
       key: mine
         ? message.client_message_id
         : message.id,
