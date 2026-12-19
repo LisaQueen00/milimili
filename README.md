@@ -1,5 +1,7 @@
 # milimili
 
+[Apache License 2.0](LICENSE) · [版权声明](NOTICE) · [第三方授权](THIRD_PARTY_NOTICES.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
+
 milimili 是面向用户与自动化客户端的自托管即时通信系统。每个部署独立管理账户、会话和数据。当前维护 **macOS 和 Windows 桌面客户端**。浏览器用于界面开发和测试，iOS 工程暂停维护。仓库提供协议和实现，尚未发布独立 SDK。
 
 ## 开始使用

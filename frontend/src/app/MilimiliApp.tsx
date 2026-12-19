@@ -26,7 +26,6 @@ import {
   BellOff,
   ContactRound,
   MessageCircle,
-  MessagesSquare,
   Pin,
   Settings as Gear,
   SquarePen,
@@ -757,12 +756,8 @@ export default function MilimiliApp({
 
       navigation={
         <>
-          <div
-            className="mb-4 hidden size-10 place-items-center rounded-lg bg-primary text-on-primary desktop:grid"
-            title="milimili"
-          >
-            <MessagesSquare />
-          </div>
+          <img src="/logo-small.svg" className="mb-4 hidden size-10 object-contain desktop:block"
+            title="milimili" alt="milimili" />
 
           {[MessageCircle, ContactRound, Gear].map((Icon, i) => (
             <NavigationItem

@@ -1,10 +1,10 @@
 [package]
 name = "app"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
-license = ""
-repository = ""
+description = "milimili desktop client"
+authors = ["LisaQueen"]
+license = "Apache-2.0"
+repository = "https://github.com/LisaQueen00/milimili"
 edition = "2024"
 rust-version = "1.92"
 

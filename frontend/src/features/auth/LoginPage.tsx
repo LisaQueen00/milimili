@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { MessagesSquare } from 'lucide-react'
 import { Button, Input } from '../../components/ui'
 import { login, type AuthUser } from '../../lib/api/auth'
 import { ApiError } from '../../lib/api/client'
@@ -61,10 +60,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         className="w-full max-w-sm space-y-5 rounded-xl bg-surface p-8 shadow-sm"
       >
         <div className="flex flex-col items-center gap-3 pb-3">
-          <div className="grid size-16 place-items-center rounded-xl bg-primary text-on-primary">
-            <MessagesSquare size={32} />
-          </div>
-          <h1 className="text-2xl font-semibold">milimili</h1>
+          <h1><img src="/logo.svg" className="size-24 object-contain" alt="milimili" /></h1>
           <p className="text-sm text-muted">欢迎回家</p>
         </div>
 

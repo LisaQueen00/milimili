@@ -225,7 +225,9 @@ export function Settings({
       )}
       {index === 5 && (
         <div className="rounded-xl bg-surface-variant p-5">
-          <h3 className="text-xl font-semibold">milimili</h3>
+          <h3 className="flex items-center gap-3 text-xl font-semibold">
+            <img src="/logo.svg" alt="" className="size-20 object-contain" />milimili
+          </h3>
           <p className="mt-2 text-muted">家庭聊天 · V0.3</p>
         </div>
       )}

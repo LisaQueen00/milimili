@@ -1,5 +1,7 @@
 [project]
 name = "milimili-backend"
+authors = [{ name = "LisaQueen" }]
+license = "Apache-2.0"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
