@@ -6,14 +6,13 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 
 启用[文件资源](resource-protocol.md)的实例使用 Socket Protocol 4，新增 Envelope 4 绑定资源引用。以下 Protocol 3 说明适用于未启用资源的实例。两个版本不在同一进程并行接受。
 
-使用[客户端认证](client-auth.md)完成密码登录或恢复后，以签名 POST /auth/chat-key 取得 user_id、key_id、标准 Base64 编码的 32 字节共享密钥 key、整数 socket_protocol 和可选 resource_limits。核对账号与版本后使用 Socket.IO 默认命名空间，在 auth 中提交 token、整数 protocol_version（与 socket_protocol 一致）及新 proof。不要把握手版本当作每条信封的版本。
-
+使用[客户端认证](authentication.md)完成密码登录或恢复后，以签名 POST /auth/chat-key 取得 user_id、key_id、标准 Base64 编码的 32 字节共享密钥 key、整数 socket_protocol 和可选 resource_limits。核对账号与版本后使用 Socket.IO 默认命名空间，在 auth 中提交 token、整数 protocol_version（与 socket_protocol 一致）及新 proof。不要把握手版本当作每条信封的版本。
 
 - Envelope 1 仅用于已有加密文本及原信封重试，AAD 为 `[1,key_id,conversation_id,client_message_id,sender_id]`。
 - 新客户端使用未压缩的 Envelope 2 或 gzip 压缩的 Envelope 3。旧设备在原代次、成员资格及 30 天有效期内升级后可补收兼容消息。升级不会延长期限。旧记录没有可信来源设备时不允许追加操作。
 - 旧明文客户端必须先升级。历史记录保留在原设备，旧版未确认且没有加密信封的发送记录保留供用户判断，不自动重发。启用新操作后不要直接回退到只理解旧协议的客户端或服务端。
 
-从 M6.5 升级时保留数据库、JetStream 卷、聊天密钥、安装 UUID 和本地数据。旧会话缺少登记公钥，必须重新登录。详见[升级指南](server-deployment.md#版本升级)。
+旧 Session 未绑定客户端公钥时须重新登录。迁移见[升级指南](../guides/operations.md#版本升级)，交接和重试过程见[可靠消息投递](../architecture/messaging.md)。
 
 ## 事件与确认
 
@@ -25,7 +24,7 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 | 发送端回执 | `message:delivered` | 表示目标账号有设备成功保存，不表示已读、所有设备已同步或文件下载完毕。 |
 | 断线补查 | `POST /messages/receipts` | 签名 HTTP 请求，正文为最多 100 个服务端消息 UUID 的 JSON 数组。 |
 
-消息确认与[文件确认](resource-protocol.md#http-api)相互独立。字段约束见[路由模型](../backend/app/messaging/models.py)和[事件处理](../backend/app/realtime/server.py)。
+消息确认与[文件确认](resource-protocol.md#http-api)相互独立。字段约束见[路由模型](../../backend/app/messaging/models.py)和[事件处理](../../backend/app/realtime/server.py)。
 
 ## Envelope
 
@@ -68,7 +67,7 @@ Envelope 3 的 AES-GCM 明文依次是算法字节 `0x01`、原文长度（无�
 | --- | --- |
 | `text` | 无 |
 | `rich_text` | 用受限 Markdown 展示 `content` |
-| `a2ui` 创建 | `ui` 含 `version: "1.0"` 和 `messages`，参见[组件目录](component-catalog.md) |
+| `a2ui` 创建 | `ui` 含 `version: "1.0"` 和 `messages`，参见[组件目录](a2ui.md) |
 | 公共更新 | `type: "a2ui"`，`mode` 为 `delta` 或 `snapshot`，`ui` 携带增量或全部 Surface 的完整替换 |
 | 交互动作 | `type: "a2ui"`，`action` 含 `surface`、`component`、`name`、`values` |
 | 私人反馈 | `type: "a2ui"`，`feedback` 含 `status` 和非空 `text`，状态为 `pending`、`accepted` 或 `rejected` |

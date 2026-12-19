@@ -1,6 +1,6 @@
-# Component Catalog
+# A2UI 组件目录
 
-客户端使用 A2UI 1.0 和 `urn:milimili:catalog:1`。协议包装见[消息协议](message-protocol.md)。[注册入口](../frontend/src/lib/a2ui/catalog.ts)导出的 `catalog.toJson()` 提供机器可读描述。生产方还应遵守下列输入限制。
+客户端使用 A2UI 1.0 和 `urn:milimili:catalog:1`。协议包装见[消息协议](messaging-protocol.md)。[注册入口](../../frontend/src/lib/a2ui/catalog.ts)导出的 `catalog.toJson()` 提供机器可读描述。生产方还应遵守下列输入限制。
 
 ## Surface
 
@@ -48,7 +48,7 @@
 
 ## Operations
 
-上例随 `message.create` 发送，正文类型为 `a2ui`，另提供可独立阅读的 `content` 摘要。以下示例只展示业务字段。路由字段、密文正文和重试规则见[消息协议](message-protocol.md#envelope)。
+上例随 `message.create` 发送，正文类型为 `a2ui`，另提供可独立阅读的 `content` 摘要。以下示例只展示业务字段。路由字段、密文正文和重试规则见[消息协议](messaging-protocol.md#envelope)。
 
 1. 创建时公共版本为 0。接收者点击确认，客户端用当前公共版本发送 `message.action`，目标为原消息的服务端 ID。解密后的 `action` 如下。
 
@@ -99,7 +99,7 @@
 
 每条消息最多 4 个 Surface、128 个组件、4 个 Chart 或 Diagram，组件树最多 12 层。单次最多 64 条指令。仅注册受控组件，禁止模板子树、动态函数、脚本、外部资源、任意图表配置和原生命令。表单使用绝对绑定路径，最多 8 段。不得要求用户提交凭证。
 
-[可运行表单](../frontend/tests/catalog.mjs)展示组件组合和动作声明。自动化生产方用于隔离测试，人工验收工具也可连接专用开发账号。普通聊天输入框仍发送文本。
+[可运行表单](../../frontend/tests/catalog.mjs)展示组件组合和动作声明。普通聊天输入框支持文字和附件，不提供任意 A2UI 指令编辑器。
 
 ## Bindings and local state
 
@@ -122,13 +122,13 @@
 取整条消息中最宽的档位，包括未选中的标签页。可用空间不足时优先给头像和复制操作留出空间。仅更新绑定值不会重新分类，紧凑内容仍可随文本自然换行。表格、代码和公式可在自己的区域内滚动。
 
 - 用 Column 排列区块，Row 放可换行的短项，List 表达同类记录。单个 Surface 的根 Card 与气泡共用外框。嵌套或并列 Card 保留边界，多 Surface 之间有分隔。避免仅为留白重复套 Card。
-- Text 使用 `body` 或 `caption`。标题使用 Markdown 的 `##` 和 `###`，正文突出重点用粗体。`weight` 用于布局。Icon 在本地映射到 [Lucide 图标](../frontend/src/lib/a2ui/Icon.tsx)，请为重要操作同时提供文字。
+- Text 使用 `body` 或 `caption`。标题使用 Markdown 的 `##` 和 `###`，正文突出重点用粗体。`weight` 用于布局。Icon 在本地映射到 [Lucide 图标](../../frontend/src/lib/a2ui/Icon.tsx)，请为重要操作同时提供文字。
 - Button 的 `primary` 用于主操作，`default` 用于次要操作，`borderless` 用于轻量操作。为输入、选择、日期和滑块提供明确标签。用 Tabs 划分独立内容，给 Modal 使用描述目的的文字触发器。
 - 表格列名注明单位。图表使用简短分类名，将关键数值和趋势同时写入正文或表格。窄屏会自动减少轴标签，关系图可能省略重叠标签。请用少量节点表达主要关系。
 
 ## Extension
 
-在[扩展组件](../frontend/src/lib/a2ui/extensions.tsx)中使用 Zod 定义严格参数并注册 React 实现。下面用一个只显示标签的 Badge 演示扩展方式。该组件仅用于示例，未注册到当前目录。
+在[扩展组件](../../frontend/src/lib/a2ui/extensions.tsx)中使用 Zod 定义严格参数并注册 React 实现。下面用一个只显示标签的 Badge 演示扩展方式。该组件仅用于示例，未注册到当前目录。
 
 ```tsx
 import { createComponentImplementation as implement } from '@a2ui/react'
@@ -140,11 +140,9 @@ const badge = implement(
 )
 ```
 
-将 `badge` 加入 `extensions`，沿用文件已有的导入。用 `catalog.toJson()` 检查组件名称和参数约束。不要重复注册同名组件。跨字段限制放在 [Runtime](../frontend/src/lib/a2ui/runtime.ts) 中。渲染库按需加载，使用已有主题变量，卸载时释放观察器与实例。新增测试覆盖正常参数、非法输入、降级、主题、窄屏和资源清理。无需修改 A2UI 源码。
+将 `badge` 加入 `extensions`，沿用文件已有的导入。用 `catalog.toJson()` 检查组件名称和参数约束。不要重复注册同名组件。跨字段限制放在 [Runtime](../../frontend/src/lib/a2ui/runtime.ts) 中。渲染库按需加载，使用已有主题变量，卸载时释放观察器与实例。新增测试覆盖正常参数、非法输入、降级、主题、窄屏和资源清理。无需修改 A2UI 源码。
 
-## 验证
-
-在已安装前端开发依赖和兼容 Chromium 的环境中，从 `frontend/` 执行 `node tests/profile-storage.mjs` 检查组件挂载、引用校验与快照更新。此测试使用合成数据和模拟原生调用。验证实际服务时须遵循[客户端认证](client-auth.md)，仅持 Token 的旧版浏览器生产工具不能作为验收客户端。
+组件验证入口见[测试指南](../development/testing.md#桌面端与组件)。连接实际服务需要[客户端认证](authentication.md)。
 
 ## 本地附件组件
 
