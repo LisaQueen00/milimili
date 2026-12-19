@@ -1,3 +1,4 @@
+import { AttachmentStorage } from './AttachmentStorage'
 import { LocalStorageSettings } from './LocalStorageSettings'
 import { DeviceSessions } from './DeviceSessions'
 import { useState } from 'react'
@@ -150,6 +151,7 @@ export function Settings({
       )}
       {index === 4 && (
         <>
+          <AttachmentStorage />
           <LocalStorageSettings userId={user.id} />
           <h2 className="font-semibold text-accent">
             网络与下载

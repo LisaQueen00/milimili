@@ -29,7 +29,24 @@ pub fn run() {
                 }
             }
         })
+        .register_asynchronous_uri_scheme_protocol("milimedia", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let response = resources::media::serve(app, request)
+                    .await
+                    .unwrap_or_else(|_| {
+                        tauri::http::Response::builder()
+                            .status(404)
+                            .body(Vec::<u8>::new())
+                            .unwrap()
+                    });
+                responder.respond(response);
+            });
+        })
         .invoke_handler(tauri::generate_handler![
+            resources::media::media_access,
+            resources::media::media_release,
+            resources::location::attachment_storage,
             resources::local::paste_image,
             resources::local::revoke_files,
             resources::resource_step,

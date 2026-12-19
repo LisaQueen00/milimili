@@ -37,7 +37,7 @@ async function bridge(params){
 async function attach(p){
  await p.exposeFunction('bridge',bridge)
  await p.evaluate(async()=>{
-   const {startTransfers,importDropped}=await import('/src/lib/resources/tasks.ts')
+   const {startTransfers,native}=await import('/src/lib/resources/tasks.ts')
    const {resourceLimits}=await import('/src/lib/crypto/envelope.ts')
    const {db,user,cid}=window.lab
    const limits=resourceLimits(user.id)
@@ -49,7 +49,14 @@ async function attach(p){
       if(res.Err)throw res.Err
       return res.Ok
    }}
-   window.lab.import=()=>importDropped(db,user.id,cid)
+   window.lab.import=async()=>{
+     const file=await native(user.id,{action:'import',size:limits.max_file_size})
+     const {clientId}=await import('/src/lib/crypto/envelope.ts')
+     await db.transaction('rw',db.localResources,db.transferTasks,async()=>{
+       await db.localResources.put(file)
+       await db.transferTasks.add({id:clientId(),file,conversation:cid,direction:'upload',state:'queued',progress:0,attempts:0,retryAt:0})
+     })
+   }
    window.lab.start=()=>startTransfers(db,user.id)
    window.lab.stop=window.lab.start()
  })

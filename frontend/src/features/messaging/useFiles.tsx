@@ -1,3 +1,4 @@
+import { Media, Preview } from './Media'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {isTauri} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
@@ -9,6 +10,9 @@ import {append,queueDraft,saveAs} from '../../lib/resources/drafts'
 import {fileContext,native,changeTask,type Selection} from '../../lib/resources/tasks'
 import type {Transfer} from '../../lib/resources/model'
 import type {MessageView} from './messageView'
+
+const imageFile = (t: Transfer) => /\.(jpe?g|png|webp|gif)$/i.test(t.file.name)
+const mediaFile = (t: Transfer) => imageFile(t) || /\.(mp4|m4a|mp3|wav)$/i.test(t.file.name)
 
 const errors:Record<string,string>={
   limits:'附件数量或大小超出服务端限制',size:'文件超过大小限制',empty:'不能发送空文件',
@@ -24,6 +28,7 @@ export function useFiles(account:string,conversation:string){
   const [tasks,setTasks]=useState<Transfer[]>([])
   const [busy,setBusy]=useState(0)
   const [error,setError]=useState('')
+  const [preview,setPreview]=useState<{items:Transfer[];index:number}>()
   const [over,setOver]=useState(false)
   const drafts=tasks.filter(t=>t.state==='draft').sort((a,b)=>a.created!.localeCompare(b.created!))
   function report(e:unknown){setError(errors[String(e).replace(/^Error: /,'')]??'文件操作失败，请检查权限和磁盘空间')}
@@ -43,7 +48,7 @@ export function useFiles(account:string,conversation:string){
       .subscribe({next:rows=>{if(active){setDb(connection);setTasks(rows)}},error:report})
     const inside=({x,y}:{x:number;y:number})=>{
       const box=area.current?.parentElement?.parentElement?.getBoundingClientRect()
-      return !document.elementFromPoint(x/devicePixelRatio,y/devicePixelRatio)?.closest("[data-lab-drop]") && box && x/devicePixelRatio>=box.left && x/devicePixelRatio<=box.right && y/devicePixelRatio>=box.top && y/devicePixelRatio<=box.bottom
+      return box && x/devicePixelRatio>=box.left && x/devicePixelRatio<=box.right && y/devicePixelRatio>=box.top && y/devicePixelRatio<=box.bottom
     }
     type Drop=[string,{Ok?:Selection[];Err?:string},{x:number;y:number}]
     const listeners=[
@@ -103,7 +108,7 @@ export function useFiles(account:string,conversation:string){
     const moving=group.some(r=>['queued','moving'].includes(r.state))
     const bytes=t.file.size
     return <div key={t.id} className="my-1 flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-current/15 p-2 text-sm">
-      <Icon size={19}/>
+      {db && t.state==="draft" && imageFile(t)?<Media db={db} task={t} fallback={<Icon size={19}/>}/>:<Icon size={19}/>}
       <div className="min-w-0 flex-1 basis-24">
         <div className="truncate font-medium" title={t.file.name}>{t.file.name}</div>
         <div className="text-xs tabular-nums">{bytes<1024?bytes+' B':bytes<1048576?(bytes/1024).toFixed(1)+' KiB':(bytes/1048576).toFixed(1)+' MiB'} · {labels[t.state]}</div>
@@ -121,10 +126,29 @@ export function useFiles(account:string,conversation:string){
   function cards(m:MessageView){
     const rows=m.record?.resource_ids?.map(id=>tasks.find(t=>t.remote===id)) ??
       tasks.filter(t=>t.batch===m.clientMessageId && !t.message)
-    return rows.map(t=>t&&card(t))
+    const items=rows.filter((t):t is Transfer=>!!t && t.state==='done' && imageFile(t))
+    if(!db || !rows.length)return null
+    return <div className={items.length>1?'grid max-w-96 grid-cols-2 gap-1':'max-w-96'}>
+      {rows.map(t=>{
+        if(!t)return null
+        const image=imageFile(t)
+        return <div key={t.id} className={image?'min-w-0':'col-span-full min-w-0'}>
+          {t.state==='done'&&mediaFile(t)?<>
+            <Media db={db} task={t} fallback={card(t)} open={image?()=>setPreview({items,index:items.indexOf(t)}):undefined}>
+            <div className="flex items-center gap-2 py-1 text-xs">
+              <span className="min-w-0 flex-1 truncate" title={t.file.name}>{t.file.name}</span>
+              <button className="shrink-0" onClick={()=>void saveAs(db,account,t).catch(report)}>另存为</button>
+            </div>
+            </Media>
+          </>:card(t)}
+        </div>
+      })}
+    </div>
   }
   const pending=tasks.filter(t=>t.batch===t.id && !t.message && !t.publicationFailed && t.state!=='publishing')
   const tray=<div ref={area} className="max-h-40 overflow-y-auto">
+    {db&&preview&&preview.items.every(t=>tasks.some(r=>r.id===t.id&&r.state==='done'))&&
+      <Preview {...preview} db={db} close={()=>setPreview(undefined)} save={t=>void saveAs(db,account,t).catch(report)}/>}
     {over&&<div role="status" className="p-2 text-accent">松开以添加附件</div>}
     {!!busy&&<div role="status">正在导入附件…</div>}
     {error&&<button role="alert" className="text-sm text-error" onClick={()=>setError('')}>{error} ×</button>}

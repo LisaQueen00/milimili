@@ -1,11 +1,11 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getSessionToken } from '../auth/session'
 import { getServerUrl } from '../config/server'
-import { activeAccount, clientId, decrypt, encrypt, prepareKey, resourceLimits } from '../crypto/envelope'
+import { activeAccount, decrypt, encrypt, prepareKey, resourceLimits } from '../crypto/envelope'
 import { socketProtocol } from '../crypto/compression'
 import { acknowledgeMessage } from '../realtime/messages'
 import type { MilimiliDatabase } from '../storage/database'
-import type { LocalFile, Transfer } from './model'
+import type { Transfer } from './model'
 
 type DB = MilimiliDatabase
 type Step = Record<string, unknown>
@@ -27,25 +27,6 @@ export function native<T>(account: string, step: Step) {
 }
 
 export type Selection = { selection: string; name: string; size: number }
-
-export async function pickFile(account: string) {
-  return native<Selection | null>(account, { action: 'pick' })
-}
-
-export async function importDropped(db: DB, account: string, conversation: string, selection: string) {
-  if (!import.meta.env.DEV || !isTauri()) throw Error('selection')
-  const size = resourceLimits(account)?.max_file_size
-  if (!size) throw Error('limits')
-  await navigator.locks.request(db.name + ':objects', async () => {
-    const file = await native<LocalFile>(account, { action: 'import', size, selection })
-    if (activeAccount() !== account) return
-    await db.transaction('rw', db.localResources, db.transferTasks, async () => {
-      await db.localResources.put(file)
-      await db.transferTasks.add({ id: clientId(), file, conversation, direction: 'upload',
-        state: 'queued', progress: 0, attempts: 0, retryAt: 0 })
-    })
-  })
-}
 
 async function reserve(account: string, task: Transfer, signal: AbortSignal) {
   const size = task.file.size

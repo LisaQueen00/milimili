@@ -27,7 +27,8 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost",
+        "media-src": "milimedia: http://milimedia.localhost https://milimedia.localhost",
+        "connect-src": "'self' milimedia: http://milimedia.localhost https://milimedia.localhost ipc: http://ipc.localhost https://ipc.localhost",
         "object-src": "'none'",
         "base-uri": "'self'"
       },
@@ -37,7 +38,8 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost ws://localhost:5173 ws://127.0.0.1:5173",
+        "media-src": "milimedia: http://milimedia.localhost https://milimedia.localhost",
+        "connect-src": "'self' milimedia: http://milimedia.localhost https://milimedia.localhost ipc: http://ipc.localhost https://ipc.localhost ws://localhost:5173 ws://127.0.0.1:5173",
         "object-src": "'none'",
         "base-uri": "'self'"
       }

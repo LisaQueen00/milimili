@@ -1,3 +1,5 @@
+pub mod location;
+pub mod media;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -90,7 +92,7 @@ pub async fn resource_step(
 ) -> Result<Value> {
     let local = matches!(
         step.action.as_str(),
-        "pick" | "pickMany" | "save" | "export" | "import"
+        "pickMany" | "save" | "export" | "import"
     );
     let generation = if step.action == "bind" {
         Some(local::lock(&app)?.begin_bind(&server, &token)?)
@@ -122,11 +124,8 @@ pub async fn resource_step(
             ));
         }
     }
-    let base = app.path().app_data_dir().map_err(|_| DISK)?;
-    fs::create_dir_all(&base).map_err(|_| DISK)?;
-    if !store::safe(&base)? {
-        return Err(DISK);
-    }
+    let _access = location::ACCESS.read().await;
+    let base = location::current(&app)?;
     let root = store::scope(&base, &server, &account)?;
     if local {
         return local::run(app, root, step).await;

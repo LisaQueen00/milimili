@@ -10,9 +10,10 @@ pub struct Session {
     credential: Option<(String, ring::digest::Digest)>,
     pub identity: Option<(String, String, String)>,
     pub nonce: String,
+    pub media: HashMap<String, (String, u64, &'static str)>,
     paths: HashMap<String, (Instant, PathBuf, bool)>,
 }
-fn random() -> Result<String> {
+pub fn random() -> Result<String> {
     let mut bytes = [0; 24];
     SystemRandom::new().fill(&mut bytes).map_err(|_| BAD)?;
     Ok(hex::encode(bytes))
@@ -53,6 +54,7 @@ impl Session {
             self.identity = None;
             self.nonce.clear();
             self.paths.clear();
+            self.media.clear();
         }
     }
     fn revoke(&mut self) {
@@ -162,11 +164,8 @@ pub async fn paste_image(app: tauri::AppHandle, request: tauri::ipc::Request<'_>
     } else {
         return Err("image");
     };
-    let root = store::scope(
-        &app.path().app_data_dir().map_err(|_| DISK)?,
-        &server,
-        &user,
-    )?;
+    let _access = location::ACCESS.read().await;
+    let root = store::scope(&location::current(&app)?, &server, &user)?;
     let mut tmp = tempfile::NamedTempFile::new_in(&root).map_err(|_| DISK)?;
     tmp.write_all(data).map_err(|_| DISK)?;
     let mut file = store::import(&root, tmp.path(), max as u64)?;
@@ -181,25 +180,15 @@ pub async fn run(app: tauri::AppHandle, root: PathBuf, step: Step) -> Result<Val
     lock(&app)?.check(&nonce)?;
     match step.action.as_str() {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        "pick" | "pickMany" => {
-            let dialog = rfd::AsyncFileDialog::new();
-            let files = if step.action == "pick" {
-                dialog.pick_file().await.map(|f| vec![f])
-            } else {
-                dialog.pick_files().await
-            };
-            let Some(files) = files else {
+        "pickMany" => {
+            let Some(files) = rfd::AsyncFileDialog::new().pick_files().await else {
                 return Ok(Value::Null);
             };
             let list = lock(&app)?.select(
                 &nonce,
                 files.into_iter().map(|f| f.path().to_owned()).collect(),
             )?;
-            Ok(if step.action == "pick" {
-                list[0].clone()
-            } else {
-                list
-            })
+            Ok(list)
         }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         "save" => {
@@ -240,6 +229,13 @@ pub async fn run(app: tauri::AppHandle, root: PathBuf, step: Step) -> Result<Val
                     }
                 }
                 let base = app.path().app_data_dir().map_err(|_| DISK)?;
+                if parent
+                    .canonicalize()
+                    .map_err(|_| DISK)?
+                    .starts_with(location::current(&app)?.canonicalize().map_err(|_| DISK)?)
+                {
+                    return Err(BAD);
+                }
                 if parent
                     .canonicalize()
                     .map_err(|_| DISK)?

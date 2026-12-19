@@ -1,5 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core'
-import { TransferLab } from '../features/messaging/TransferLab'
 import {
   prepareMessageSound,
   playMessageSound,
@@ -1014,8 +1012,6 @@ export default function MilimiliApp({
           {page === 0 ? (
             chat ? (
               <>
-              {import.meta.env.DEV && import.meta.env.VITE_RESOURCES === '1' && isTauri() &&
-                <TransferLab key={user.id + chat.id} account={user.id} conversation={chat.id} />}
               <Thread
                 account={user.id}
                 key={`${chat.id}-${searchRevision}`}
