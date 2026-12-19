@@ -12,7 +12,7 @@ Backend 使用 PostgreSQL 记录元数据和交付状态，本地私有文件系
 
 Envelope 4 的 GCM 明文为 uint8 算法（0 原始，1 单个 gzip 成员）、uint16 大端原始长度及数据。Content 1 原文仍受 30720 字节上限约束，gzip 沿用原有自适应规则及有界解压。客户端先认证再解析，必须核对正文与外部引用一致。服务端不能验证发送者是否正确构造密文。不得向 Protocol 3 客户端开放此路径。
 
-正文使用 `type: "text"` 或 `type: "a2ui"`、非空摘要 `content` 和 `attachments` 数组。数组逐项对应外层引用，顺序、数量和 ID 必须完全一致。每项包含 `id`、`format_version: 1`、原始名称 `name`（最多 255 个字符单元，不含路径）、`mime`、原始字节数 `size`、原始块大小 `chunk_size`、64 个小写十六进制字符的 `sha256` 和同格式的随机文件密钥 `key`。名称不参与本地路径生成。测试入口统一使用 application/octet-stream。
+正文使用 `type: "text"` 或 `type: "a2ui"`、非空摘要 `content` 和 `attachments` 数组。数组逐项对应外层引用，顺序、数量和 ID 必须完全一致。每项包含 `id`、`format_version: 1`、原始名称 `name`（最多 255 个字符单元，不含路径）、`mime`、原始字节数 `size`、原始块大小 `chunk_size`、64 个小写十六进制字符的 `sha256` 和同格式的随机文件密钥 `key`。名称不参与本地路径生成。普通导入文件可标记为 application/octet-stream，渲染时仍需识别实际文件格式。
 
 认证接口 `POST /auth/chat-key` 在启用资源时返回 `resource_limits`，包含 `format_version`、`chunk_size`、`max_file_size` 和 `max_resources_per_message`。客户端按服务端、账号和会话保存在内存。创建时按公布值计算 length 并核对响应，规格不符时最多刷新一次。恢复已有任务只使用原信封记录的规格。关闭资源时省略此字段。
 
@@ -20,7 +20,7 @@ Envelope 4 的 GCM 明文为 uint8 算法（0 原始，1 单个 gzip 成员）�
 
 ## HTTP API
 
-每次请求使用普通设备的 Authorization Bearer，读取要求 chat:read，上传管理还要求 chat:send。仅隔离本机开发可按部署配置使用回环 HTTP。创建请求示例（默认分块）：
+每次请求使用普通设备的 Bearer Token 及[单次签名证明](client-auth.md)。上传按实际密文字节计算 HTTP 正文摘要，下载将 Range 原值纳入证明。每次重试都换用新证明，读取要求 chat:read，上传管理还要求 chat:send。仅隔离本机开发可按部署配置使用回环 HTTP。创建请求示例（默认分块）：
 
 ```json
 {"purpose":"attachment","size":1048579,"length":1048635}
@@ -72,7 +72,7 @@ Range  bytes=0-30
 
 ## Delivery and recovery
 
-客户端使用 Tauri 应用数据目录下的 `resources/accounts/<scope>/`。scope 是规范 Server 来源、换行符和账号 ID 的 SHA-256。objects 下按摘要前两位分目录，完整 SHA-256 为文件名。**本地对象以明文保存**，应用私有目录没有提供静态加密。staging 按资源 ID 暂存密文，单独的未发布临时文件超过 24 小时后回收。
+默认使用 Tauri 应用数据目录下的 `resources/accounts/<scope>/`。scope 是规范 Server 来源、换行符和账号 ID 的 SHA-256。objects 下按摘要前两位分目录，完整 SHA-256 为文件名。**本地对象以明文保存**，应用私有目录没有提供静态加密。staging 按资源 ID 暂存密文，单独的未发布临时文件超过 24 小时后回收。
 
 上传使用完整密文暂存。每个资源独立生成随机文件密钥，每次构造暂存文件使用随机 8 字节前缀与大端 4 字节块序号构成 nonce。先校验源摘要并发布完整暂存文件，再按服务端确认偏移重传相同字节。已有远端进度但暂存缺失时停止上传。完成后才将原信封交给可靠发送队列。需要预留原件和密文的磁盘空间。
 
@@ -98,6 +98,6 @@ TypeScript 和 Dexie 管理资源索引、消息、草稿及任务引用，并�
 
 ## 账号头像
 
-启用资源的实例通过既有聊天读取鉴权提供头像。PUT /resources/avatars/me 只接受 application/octet-stream，正文为 192 × 192 像素、从左到右逐行排列的 RGBA8，共 147456 字节。服务端编码 PNG 并原子替换登录用户的头像。DELETE /resources/avatars/me 删除本人头像。成功均返回 204。
+启用资源的实例通过普通设备签名请求和既有聊天读取鉴权提供头像。PUT /resources/avatars/me 只接受 application/octet-stream，正文为 192 × 192 像素、从左到右逐行排列的 RGBA8，共 147456 字节。服务端编码 PNG 并原子替换登录用户的头像。DELETE /resources/avatars/me 删除本人头像。成功均返回 204。
 
 GET /resources/avatars/{用户 UUID} 对有聊天读取权限的账号可见，不限于同一会话。200 返回 PNG 及内容 ETag，If-None-Match 命中返回 304，无头像为 204。头像属于服务端可读的个人资料，不使用消息加密或附件保留期。客户端只在内存缓存显示中的头像，定期复查版本。

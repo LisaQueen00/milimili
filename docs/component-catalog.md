@@ -84,6 +84,7 @@
 
 | 分类 | 组件 | 输入约束 |
 | --- | --- | --- |
+| 附件 | Image、Video、AudioPlayer、FileAttachment | 仅接受[根消息资源引用](#本地附件组件) |
 | 基础 | Text、Icon | `text` 按纯文本输出。Icon 的 `name` 使用官方枚举名或 `svgPath` 路径对象 |
 | 布局 | Row、Column、List | `children` 为子节点 ID 数组，禁止动态子树 |
 | 容器 | Card、Tabs、Modal、Divider | Card 指定 `child`。Tabs 的 `tabs` 数组逐项指定 `title` 和 `child`。Modal 的 `trigger` 引用 Text，`content` 引用弹窗内容，禁止嵌套。Divider 用于分隔 |
@@ -96,7 +97,7 @@
 | 图表 | Chart | `kind` 为 `bar` 或 `line`，等长的 `labels` 与 `values` 最多 128 项 |
 | 图示 | Diagram | `nodes` 为最多 32 个标签，`edges` 为最多 64 对从 0 开始的节点索引。使用 ECharts 环形布局 |
 
-每条消息最多 4 个 Surface、128 个组件、4 张图，组件树最多 12 层。单次最多 64 条指令。仅注册受控组件，禁止模板子树、动态函数、脚本、外部资源、任意图表配置和原生命令。表单使用绝对绑定路径，最多 8 段。不得要求用户提交凭证。
+每条消息最多 4 个 Surface、128 个组件、4 个 Chart 或 Diagram，组件树最多 12 层。单次最多 64 条指令。仅注册受控组件，禁止模板子树、动态函数、脚本、外部资源、任意图表配置和原生命令。表单使用绝对绑定路径，最多 8 段。不得要求用户提交凭证。
 
 [可运行表单](../frontend/tests/catalog.mjs)展示组件组合和动作声明。自动化生产方用于隔离测试，人工验收工具也可连接专用开发账号。普通聊天输入框仍发送文本。
 
@@ -141,32 +142,9 @@ const badge = implement(
 
 将 `badge` 加入 `extensions`，沿用文件已有的导入。用 `catalog.toJson()` 检查组件名称和参数约束。不要重复注册同名组件。跨字段限制放在 [Runtime](../frontend/src/lib/a2ui/runtime.ts) 中。渲染库按需加载，使用已有主题变量，卸载时释放观察器与实例。新增测试覆盖正常参数、非法输入、降级、主题、窄屏和资源清理。无需修改 A2UI 源码。
 
-## Verification
+## 验证
 
-安装前端锁定依赖后，在仓库根目录执行 `bash backend/scripts/integration.sh a2ui`。浏览器需可通过 `M64_CHROME` 或脚本自动发现。单独验证界面时在 `frontend/` 执行 `M64_CHROME=/path/to/chromium node tests/a2ui.mjs --catalog`。后者使用合成数据和临时浏览器上下文，不连接业务服务器。
-
-## Manual A2UI Producer
-
-使用专用普通测试账号，提前与接收账号建立私聊或群聊。该工具作为一个真实设备登录，会接收并确认该账号的可投递消息。请勿使用个人账号或连接正式环境。
-
-在开发 Mac 的终端中从仓库根目录运行。需要安装前端锁定依赖及 Playwright 可用的 Chromium。若已有兼容的浏览器，可通过 `M64_CHROME` 指定其可执行文件并省略安装步骤。
-
-```bash
-cd frontend
-pnpm install --frozen-lockfile
-pnpm exec playwright-core install chromium --only-shell
-node tests/manual-a2ui.mjs
-```
-
-工具使用临时浏览器上下文和仅监听回环地址的 Vite 测试页面，默认来源为 `http://127.0.0.1:5174`。请在开发 Backend 的 `ALLOWED_ORIGINS` 中保留 Web 客户端来源并允许该来源。可用 `M64_WEB_PORT` 指定其他空闲端口，同步调整允许的来源。启动后输入开发 Server 根地址、账号和密码，密码不回显。不要使用终端录制或调试跟踪。
-
-1. 输入会话编号。随时用 `C` 切换会话，`M` 切换本次运行在该会话创建的结构化消息。接收设备应先登录，再创建新样本。
-2. 用 `08` 依次检查概览、填写和数据三个分区，打开说明弹窗并检查切换分区后的输入。用 `09` 选择单组件。用 `41` 至 `45` 分别发送服务器面板、相册备份、存储周报、采购清单或连续交互卡。只有备份任务初始显示进度。所有管理操作均为模拟。
-3. 接收端操作后用 `21` 选择动作，再用 `22` 或 `23` 发送私人反馈。用 `11` 更新进度，`12` 更新组件结构，`13` 替换完整状态，`24` 发送公共状态。最后用 `14` 结束交互。
-4. 接收端断网但不退出账号，用 `31` 连续发送 1 至 30 次更新。恢复网络、切换会话、重启客户端并核对最后快照。用 `32` 至 `34` 检查多 Surface、降级和混合历史。
-5. 发送结果未确认时用 `R` 复用原信封。用 `00` 正常退出并注销工具会话。工具退出后不保留生产方设备、目标列表或重试上下文。需要继续操作旧卡片时请保持工具运行。
-
-连续交互测量只在隔离环境执行。从仓库根目录运行 `bash backend/scripts/integration.sh producer 100`，可指定 1 至 200 轮。该命令使用新建的临时测试资源，结束后回收。记录大小按 JSON 的 UTF-8 字节数计算，持久化时间覆盖客户端接收事务，往返时间包含浏览器自动化及等待开销。
+在已安装前端开发依赖和兼容 Chromium 的环境中，从 `frontend/` 执行 `node tests/profile-storage.mjs` 检查组件挂载、引用校验与快照更新。此测试使用合成数据和模拟原生调用。验证实际服务时须遵循[客户端认证](client-auth.md)，仅持 Token 的旧版浏览器生产工具不能作为验收客户端。
 
 ## 本地附件组件
 

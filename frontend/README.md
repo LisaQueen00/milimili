@@ -1,75 +1,13 @@
-# React + TypeScript + Vite
+# milimili desktop
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+See the [macOS and Windows build guide](../docs/client-build.md) for prerequisites, protocol selection and first login. The Vite page is a development tool. Native signing, credential storage and file access require Tauri.
 
-Currently, two official plugins are available:
+| Path | Purpose |
+| --- | --- |
+| [src/app](src/app/) | Desktop navigation and account state |
+| [src/features](src/features/) | Login, messaging, media and settings |
+| [src/lib](src/lib/) | [Authentication](../docs/client-auth.md), [message envelopes](../docs/message-protocol.md), Dexie persistence, transfer scheduling and [A2UI](../docs/component-catalog.md) |
+| [src-tauri/src](src-tauri/src/) | System credentials, Ed25519 proofs, Socket.IO and the [file engine](../docs/resource-protocol.md) |
+| [tests](tests/) | Isolated browser fixtures. Simulated IPC does not verify native signing or OS dialogs. |
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+Run `pnpm install --frozen-lockfile` in this directory. Use `pnpm exec eslint src`, `pnpm build` and `cargo check --locked --manifest-path src-tauri/Cargo.toml` for local checks. Set the protocol flag before building.

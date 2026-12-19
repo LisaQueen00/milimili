@@ -77,7 +77,7 @@ test -w logs
 </plist>
 ```
 
-launchd 直接执行虚拟环境的 Python，不依赖交互式 Shell 的 PATH。运行用户必须能访问源码、`backend/.env`、密钥文件和所有父目录。不要把 Token 或密钥写入 plist。
+launchd 直接执行虚拟环境的 Python，不依赖交互式 Shell 的 PATH。运行用户必须能访问源码、`backend/.env`、密钥文件和所有父目录，启用资源时还需独占可写的 `RESOURCE_ROOT`。不要把 Token 或密钥写入 plist。
 
 ## 注册和验证
 
@@ -117,7 +117,7 @@ curl -fsS http://127.0.0.1:8080/
 
 1. 记录当前版本、运行目录、Label 和卷名，检查[数据库预备份](server-deployment.md#备份与恢复)。通知停写后执行上表的停止并卸载命令，确认服务已卸载，端口不再监听。
 2. 完成停写后的最终备份。已有信箱时协调保存 PostgreSQL、JetStream 和原密钥。维护期间避免重启主机，以免系统再次加载 plist。
-3. 按[版本升级](server-deployment.md#版本升级)更新实际运行目录，核对原 Compose 项目和依赖服务。切回运行用户，在 `backend/` 同步锁定依赖并迁移数据库。M6.4 升级沿用原密钥，确认 plist 指向更新后的虚拟环境。不要并行启动前台 Backend。
+3. 按[版本升级](server-deployment.md#版本升级)更新实际运行目录，核对原 Compose 项目和依赖服务。切回运行用户，在 `backend/` 同步锁定依赖并迁移数据库。M6.5 升级至 M6.7 沿用原密钥，确认 plist 指向更新后的虚拟环境。不要并行启动前台 Backend。
 4. 确认虚拟环境路径、密钥权限和日志目录仍有效，重新加载 LaunchDaemon。检查状态、日志及原有积压的补收，完成双向通信和回执测试后恢复写入。
 
 ## 主机重启与故障定位
@@ -134,7 +134,3 @@ docker compose -p milimili-prod exec -T postgres pg_isready -U milimili -d milim
 ```
 
 若 Backend 先于数据库启动，密钥校验可能失败。确认数据库就绪后检查 launchd 是否已重新拉起进程。HTTP 正常但消息滞留时检查 NATS、原卷和 Backend 恢复告警。重启验证应包含停机前测试消息的补收与去重。
-
-## 可选公网入口
-
-可使用 Cloudflare Tunnel 将专用 HTTPS 主机名转发到本机 `http://127.0.0.1:8080`，也可使用其他支持 WSS 的反向代理。遵循[网络入口要求](server-deployment.md#5-配置网络入口)，确认代理传递原始协议、Origin 和 WebSocket 升级请求。仅发布 Backend 入口，不发布数据库或 NATS。分别验证公网登录和实时收发。

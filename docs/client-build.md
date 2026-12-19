@@ -21,17 +21,23 @@ pnpm install --frozen-lockfile
 | 原生 Release 构建 | 桌面端使用下方命令去掉 `--debug` | Tauri 的优化构建路径，本文未验证正式发行产物 |
 | 打包与分发 | macOS 示例生成 `.app`，Windows 示例跳过安装包 | 正式签名、公证、安装器和应用商店发布不在本文验证范围内 |
 
-## 浏览器调试
+## 选择服务端和协议
 
-浏览器仅用于 UI 和自动化夹具。完整认证需运行原生桌面客户端，普通浏览器没有系统签名命令。
+在构建或启动开发客户端前匹配目标实例。两种模式均需 M6.7 客户端签名。浏览器只用于界面与自动化夹具，无法调用系统签名命令。无需把 `dist/` 部署到服务器。
 
-`VITE_API_BASE_URL` 可指定默认 Server，不要在客户端环境变量中存放凭据。原生应用使用 Tauri HTTP 和 Rust Socket.IO。构建产生的 `dist/` 随应用打包，无需单独发布站点。
+| 服务端配置 | 前端构建环境 | 握手 |
+| --- | --- | --- |
+| `RESOURCE_ROOT` 指向已准备的目录 | `VITE_RESOURCES=1` | Protocol 4，启用文件、头像和媒体 |
+| `RESOURCE_ROOT` 留空 | 不设置 `VITE_RESOURCES` 或设为 `0` | Protocol 3 |
+
+以下命令以完整功能为例。切换模式需要重新构建。可在同一终端设 `VITE_API_BASE_URL` 指定默认服务端地址，客户端变量会被打包，不能存放凭据。登录页保存的地址优先。调试时设置好变量后运行 `pnpm tauri dev`。
 
 ## macOS
 
 在 Mac 上安装 Xcode Command Line Tools 和 Rust 工具链。生成并打开 Debug 应用。
 
 ```bash
+export VITE_RESOURCES=1
 pnpm tauri build --debug --bundles app
 open src-tauri/target/debug/bundle/macos/milimili.app
 ```
@@ -43,28 +49,12 @@ open src-tauri/target/debug/bundle/macos/milimili.app
 在 Windows 上安装 Rust MSVC 工具链、Microsoft C++ Build Tools 和 Microsoft Edge WebView2 Runtime。使用 PowerShell 构建并运行独立程序。
 
 ```powershell
+$env:VITE_RESOURCES = '1'
 pnpm tauri build --debug --no-bundle
 .\src-tauri\target\debug\app.exe
 ```
 
 `app.exe` 来自 [Cargo 包名](../frontend/src-tauri/Cargo.toml)。`--no-bundle` 不生成安装器。若设置了自定义 Cargo 输出目录或编译目标，以构建日志为准。
-
-## iOS
-
-iOS 暂停主动维护，保留现有工程、平台适配和构建能力。以下步骤供按需构建时参考。当前里程碑不要求 iOS 构建或实机验收。
-
-在 Mac 上准备完整 Xcode、iOS SDK、CocoaPods、XcodeGen 和 Apple 开发签名账号。在 Xcode 中登录开发账号，连接并信任 iPhone，开启设备的开发者模式。
-
-```bash
-rustup target add aarch64-apple-ios
-pnpm tauri ios build --debug --open
-```
-
-1. 在 Xcode 中选中应用 Target，在 Signing & Capabilities 选择本地 Team 并启用自动签名。若命令行构建需要先选择团队，可在本机 Shell 设置 `APPLE_DEVELOPMENT_TEAM` 后重试。
-2. 选择已连接的 iPhone，执行 Run，确认应用安装并打开。Personal Team 签名可能需要定期续签。
-3. 在手机上填写设备可访问且证书受信任的 HTTPS 地址。手机上的 `localhost` 指向手机自身。
-
-个人签名设置、证书和私钥不应提交到仓库。iOS 挂起时实时连接可能中断，重新连接后可补收有效积压。目前没有 APNs 后台推送。
 
 ## 连接与升级
 
@@ -78,22 +68,9 @@ Windows 和 macOS 客户端应从与 Server 配套的版本构建，升级时重
 - **设备时间。** UUIDv7 首次请求须在生成后 30 天内且不能超前超过 5 分钟。
 - **本地数据。** 历史按 Server 和账号保存在本地。隐藏会话保留记录，清除记录不会触发云端恢复。主动退出最后一个有效 Session 会停用当前设备代次，测试离线补收时应断网而非退出。
 
+首次启动后填写部署者提供的服务端根地址，使用账号密码登录。Rust 从系统凭据存储加载或生成 Ed25519 密钥，公钥随登录登记。管理员不需要逐台审批。允许访问系统凭据存储，重启后验证原 Session 能正常恢复。私钥丢失或旧 Session 未绑定公钥时重新登录。升级请保留应用标识、安装 UUID 和本地数据。
+
 ## 文件资源开发验收
-
-在[启用资源](server-deployment.md#文件资源)的独立开发实例上使用两个普通测试账号。客户端默认构建为 Protocol 3。仅在配套实例使用下列命令，从 frontend 目录启动 Protocol 4。每个构建只发送一个握手版本。
-
-macOS 终端：
-
-```sh
-VITE_RESOURCES=1 pnpm tauri dev
-```
-
-Windows PowerShell：
-
-```powershell
-$env:VITE_RESOURCES = '1'
-pnpm tauri dev
-```
 
 在双方设备上打开同一测试会话。用附件按钮、拖放或粘贴截图添加合成附件，检查草稿缩略图、自动下载、组合消息、图片预览及音视频拖动播放。平台解码能力以 WKWebView 和 WebView2 为准，无法播放时可另存为。
 
@@ -101,11 +78,10 @@ pnpm tauri dev
 
 如果磁盘不可用，请重新连接原磁盘后重新检查。若迁移中断，先检查界面显示的当前位置，使用「清理迁移遗留文件」处理未完成的清理，再重试。不要手动更名或改动受管目录。附件以明文保存，请选择只有自己能访问的位置。
 
-仓库根目录可执行 `bash backend/scripts/integration.sh resource-client`。该测试在独立实例使用 Chromium、测试 IPC 桥及 Rust 文件引擎，不涵盖系统凭据、窗口拖放与原生 WebView 实机验收。
 
 ## 安装后检查
 
-构建成功只说明生成了对应产物。在 Windows 和 macOS 上分别连接目标 Server，检查实际 WebView 中的解密、离线补收、结构化消息显示、表单提交与反馈。如需验证 iOS，请在签名安装后的实体设备上检查网络入口、键盘和触控。
+构建成功只说明生成了对应产物。在 Windows 和 macOS 上分别连接目标 Server，检查实际 WebView 中的解密、离线补收、结构化消息显示、表单提交与反馈。
 
 1. 使用两个测试账号互发含中文和 emoji 的私聊、群聊，核对预览、搜索、未读和送达回执。
 2. 断网或挂起一端，另一端发送多条消息。恢复后检查排序和重复显示。屏蔽时确认该设备不产生送达回执。
@@ -126,7 +102,3 @@ pnpm tauri dev
 启用资源的桌面构建在「设置 → 我的名片」支持更换和删除头像。选择不超过 5 MiB、宽高各不超过 4096 像素的 PNG、JPEG 或 WebP。客户端居中裁切为 192 像素正方形。
 
 「数据与存储」按账号和会话统计。分类按文件名或 MIME 归类，按本地引用累计。附件总量按索引摘要去重，不含暂存密文、文件系统分配及 WebView 开销。清理选定类型保留消息描述，并在后续成功核对时回收不再受其他引用、草稿或任务保护的对象。清空历史会同时移除消息。远端过期后可能无法恢复。聊天数据为 JSON 字节估算，WebView 估算可能包含其他账号。
-
-## 认证升级
-
-保留原应用标识、安装 UUID、应用数据及系统安全存储。macOS 和 Windows 安装新构建后用原账号登录一次。允许访问系统凭据存储。重启后应直接恢复会话，断线重连会使用新挑战。密钥丢失时重新登录。不要删除本地数据库或资源目录。管理员工具也需要与服务端同步升级。

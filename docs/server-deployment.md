@@ -4,7 +4,17 @@ Backend 在宿主机运行，PostgreSQL 和 NATS JetStream 使用 [Docker Compos
 
 ## 首次部署
 
-准备 Git、Python 3.12、uv、Docker Compose 和可写的独立运行目录。以下命令使用 POSIX Shell，从已检出的仓库根目录开始。已验证的宿主环境为 macOS / Apple Silicon，常驻运行见 [macOS 部署](deployment-macos.md)。
+准备 Git、Python 3.12、uv、已启动的 Docker 引擎和 Compose v2。Backend 依赖 POSIX 文件操作，请使用支持这些能力的宿主机和普通运行用户。以下示例用 POSIX Shell，按提示输入项目的 clone 地址。已检出源码时直接进入仓库根目录。
+
+```bash
+printf 'Repository URL > '
+read -r repo_url
+git clone --branch main "$repo_url" milimili
+cd milimili
+git rev-parse --short HEAD
+```
+
+本文对应 M6.7（`19a0c72`），部署时选择同一版本的前后端、迁移和锁文件。已验证的宿主环境为 macOS / Apple Silicon，常驻运行见 [macOS 部署](deployment-macos.md)。
 
 > [!IMPORTANT]
 > 开发与正式实例分别使用独立的源码目录、Compose 项目、端口、数据库、NATS、数据卷、凭证和聊天密钥。下文使用示例项目名 `milimili-prod`。所有终端均应使用同一实例的项目名。
@@ -51,21 +61,24 @@ cd ../backend
 uv sync --locked --no-dev
 cp -n .env.example .env
 chmod 600 .env
-mkdir -p "$HOME/.milimili-prod/secrets"
-chmod 700 "$HOME/.milimili-prod/secrets"
+mkdir -p "$HOME/.milimili-prod/secrets" "$HOME/.milimili-prod/resources"
+chmod 700 "$HOME/.milimili-prod/secrets" "$HOME/.milimili-prod/resources"
+(cd "$HOME/.milimili-prod" && pwd -P)
 ```
 
-编辑 `backend/.env`。保留[模板](../backend/.env.example)中的容量参数。将 `CHAT_KEY_FILE` 替换为上一步目录下的绝对路径，不要在文件中填写密钥内容。
+编辑 `backend/.env`。保留[模板](../backend/.env.example)中的容量参数。用上一步输出的真实绝对路径替换下例的 `/absolute/path/to`。密钥文件由初始化脚本创建，资源目录初次使用须为空。不要把密钥内容写进 `.env`。
 
 ```dotenv
 DATABASE_URL=postgresql+psycopg://milimili:REPLACE_WITH_DATABASE_PASSWORD@127.0.0.1:5432/milimili
 NATS_URL=nats://127.0.0.1:4222
 NATS_TOKEN=REPLACE_WITH_NATS_TOKEN
 CHAT_KEY_FILE=/absolute/path/to/secrets/chat.key
+RESOURCE_ROOT=/absolute/path/to/resources
 ALLOWED_ORIGINS=https://im.example.com
 ALLOW_LOCAL_HTTP=0
 ```
 
+- 本例启用文件、头像和媒体，须搭配 `VITE_RESOURCES=1` 的客户端。仅需 Protocol 3 时保留模板的空 `RESOURCE_ROOT`，客户端也不设置资源开关。详见[文件资源](#文件资源)。
 - `DATABASE_URL` 使用对应的宿主机端口，密码中的特殊字符需 URL 编码。`NATS_URL` 与 `NATS_TOKEN` 必须匹配该实例。
 - `ALLOWED_ORIGINS` 必填，使用明确的来源列表，以逗号分隔，不含路径或通配符。正式环境可填写受控的 Server HTTPS 来源，不需要单独部署网页。开发环境按需列出 Vite 和测试工具的回环来源。HTTP 和 Socket.IO 均关闭跨域凭据，保留 Origin 校验。
 - 已导出的环境变量优先于 `.env`。迁移前核对目标地址，以下命令只输出数据库主机、端口和库名。
@@ -103,11 +116,11 @@ uv run --locked --no-dev uvicorn main:socket_app \
 
 | 入口 | 代理行为 |
 | --- | --- |
-| HTTPS API | 转发到 `http://127.0.0.1:8080`，保留路径、Host 和 Origin |
+| HTTPS API | 转发到 `http://127.0.0.1:8080`，保留原始路径、查询串、正文、Host、Origin、Authorization、X-Client-Proof 和 Range |
 | `/socket.io/` | 转发 Socket.IO 请求，支持 WebSocket Upgrade 和长连接，允许 WSS |
 | 转发头 | 代理覆盖外部传入的协议头，设置 `X-Forwarded-Proto: https`。Uvicorn 只信任实际代理地址 |
 
-客户端需要信任入口证书。确认 ASGI 识别到 `https` 和 `wss`，否则密钥接口或实时握手会拒绝请求。勿在代理或应用日志中记录请求正文、Cookie、Authorization 或密钥响应。
+客户端需要信任入口证书。确认 ASGI 识别到 `https` 和 `wss`，否则密钥接口或实时握手会拒绝请求。勿在代理或应用日志中记录请求正文、Cookie、Authorization、X-Client-Proof 或密钥响应。
 
 ### 6. 验证服务
 
@@ -135,47 +148,39 @@ MILIMILI_BASE_URL=https://im.example.com uv run --locked --group dev python -m s
 
 沿用首次部署步骤，**从第一步开始**将所有项目名改为 `milimili-dev`。使用独立目录和凭证，例如 PostgreSQL `55464`、NATS `44264`，同步更新 Backend 的两个连接地址。密钥目录改用 `$HOME/.milimili-dev/secrets`，配置中写实际绝对路径。
 
-在 `backend/.env` 设置 `ALLOW_LOCAL_HTTP=1` 和 `ALLOWED_ORIGINS=http://localhost:5173`。完成初始化后改用以下命令启动，再按 [README](../README.md#开始使用)启动 UI 调试。
+在 `backend/.env` 设置 `ALLOW_LOCAL_HTTP=1` 和 `ALLOWED_ORIGINS=http://localhost:5173`。完成初始化后改用以下命令启动，再按[客户端构建指南](client-build.md)启动 Tauri 开发客户端。
 
 ```bash
 uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-浏览器使用 `http://localhost:5173` 和 `http://localhost:8000`。HTTP 例外仅限本机回环，远程设备仍需 HTTPS/WSS。
+桌面客户端填 `http://127.0.0.1:8000`。HTTP 例外仅限本机回环，远程设备仍需 HTTPS/WSS。
 
 ## 版本升级
 
-**客户端认证** 所有业务 HTTP 请求及 Socket.IO 握手都需提供[单次签名证明](client-auth.md)。
+### M6.5 直接升级至 M6.7
 
-**M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备配套的 Windows 和 macOS 客户端，安排同一维护窗口切换。
+本节适用于已运行 M6.5 的实例。无须先启动 M6.6。先备好同版的桌面构建与管理工具。旧客户端只能用 Bearer，升级后无法访问业务接口。
 
-**升级至 Socket Protocol 3。** 停写后退出所有旧 Backend 进程和旧连接，确认没有旧实例继续消费同一信箱。配套更新客户端及测试工具。新客户端要求服务端声明版本 3 和本地严格 gzip 解码支持；已发布的旧客户端可能只显示连接异常或反复重连。产生 Envelope 3 待发、Outbox 或信箱积压后，禁止直接回滚到仅支持 1、2 的版本。保留原信封并使用兼容版本恢复，不能通过清空信箱回滚。
-
-旧握手在消费前被拒绝。保留原数据库、Stream、Durable Consumer、密钥及客户端身份，不清空积压或代替设备确认。在原设备代次、成员资格和原始有效期内，升级客户端可补收兼容的 Envelope 1 加密文本。详见[协议兼容性](message-protocol.md#upgrade)。
-
-1. **核对实例。** 记录当前版本、Compose 项目名、实际卷、端口和密钥路径。准备目标版本并比较两个 `.env.example`，保留原有配置。可先做[数据库预备份](#备份与恢复)并检查归档。
-2. **停写。** 通知客户端，尽量完成在线交付。停止旧 Backend，确认服务管理器不会自动拉起。停止后再做最终备份，已有信箱的实例同时保全 JetStream 数据和原密钥。
-3. **更新实际运行目录。** 使用已审查的发布版本。若运行目录是干净的 Git 检出，可在根目录执行 `git fetch --tags` 和 `git switch --detach RELEASE_REF`，将 `RELEASE_REF` 换成已核对的提交或标签。遇到本地修改先核实，勿强制覆盖。按模板补齐新增配置。
-4. **确认基础设施。** 在 `infrastructure/` 使用原项目名检查 `docker compose -p milimili-prod ps`。已有 PostgreSQL 首次增加 NATS 时只执行 `docker compose -p milimili-prod up -d --no-deps nats`。确认原数据库及卷仍在使用。
-5. **升级依赖与数据库。** 在 `backend/` 核对目标库后执行以下命令。任何一步失败均停止切换。
+1. **停写并备份。** 停止所有旧 Backend、管理脚本与写入任务，确认没有进程消费旧信箱。按[备份与恢复](#备份与恢复)保全 PostgreSQL、NATS 卷、原部署聊天密钥、两份环境文件及 Compose 项目标识。备份后先恢复原 PostgreSQL 与 NATS 服务，保持 Backend 停止。不要改项目名或换卷。
+2. **核对运行目录。** 将运行代码更新到目标版本，保留已有配置、数据库连接、NATS Token、原 `CHAT_KEY_FILE` 和应用标识。逐项比较 [Backend 模板](../backend/.env.example)，勿覆盖现用文件。若启用附件，按[文件资源](#文件资源)创建独立目录并配套构建 Protocol 4 客户端。核对入口转发[签名请求](client-auth.md)及 WebSocket。仅使用 Protocol 3 也必须迁移并更新客户端。
+3. **迁移。** 在已核实目标实例的 `backend/` 下执行以下命令。M6.5 应从 `6a5400000001` 起步，依次应用[资源迁移](../backend/migrations/versions/6a6600000001_resources.py)和[认证迁移](../backend/migrations/versions/6a6700000001_client_proof.py)。最终确认 `6a6700000001 (head)`。版本不符时先核实数据库和代码。
 
 ```bash
 uv sync --locked --no-dev
+uv run --locked --no-dev alembic current
 uv run --locked --no-dev alembic upgrade head
 uv run --locked --no-dev alembic current
 ```
 
-确认迁移到目标版本的 `head`。M6.4 实例保留原 `CHAT_KEY_FILE`，由 Backend 启动时校验。文件缺失或标识不符时停止升级，找回匹配的原密钥。仅从未启用加密的旧版本升级时，按[首次初始化](#3-初始化数据库和密钥)单独运行 `scripts.init_chat_key` 并备份。不要常规重跑 `seed_roles`，它会覆盖同名角色的权限。不要重建管理员。
-
-**最后恢复服务。** 启动单 Worker，升级客户端，完成[冒烟测试](#6-验证服务)后再开放写入。
-
-从 M6.3 跨版本升级前保留客户端本地数据。旧内存积压无法迁移，旧 Session 被撤销，旧明文协议被拒绝。升级客户端后重新登录，旧版未确认记录由用户决定是否重发。
+4. **启动与登记。** 不重跑角色播种、管理员初始化或聊天密钥生成。按[启动 Backend](#4-启动-backend)恢复单 Worker，核对密钥、资源权限和 JetStream。旧 Session 无绑定公钥，须使用原账号密码在新客户端重新登录一次。保留原安装 UUID、系统凭据存储及客户端应用数据，不要为了升级先退出全部设备。
+5. **验证后恢复业务。** 完成[基本验证](#6-验证服务)，补测旧信封补收、重启免登录、管理员操作、设备撤销和文件上传下载。所有接收端升级后再发送 A2UI 媒体。新信封或签名会话产生后，旧代码无法承担同一安全边界。发生故障先停止写入，保全新增消息与撤销记录，在隔离环境核对恢复点。不要清空信箱、重新生成密钥或直接回退到仅 Bearer 的服务端。
 
 ## 文件资源
 
-当前 Protocol 3 客户端使用空的 `RESOURCE_ROOT`。启用前按[文件协议](resource-protocol.md)准备配套 Protocol 4 客户端，停止所有旧连接和旧进程，备份原数据库、信箱和密钥，执行上述锁定依赖同步和 Alembic 迁移（资源版本 `6a6600000001`）。给运行用户准备独占的空目录，权限 700，使用真实绝对路径，不经过符号链接。需支持 POSIX 目录描述符、硬链接、fsync 和 flock，staging 与 objects 必须同卷。首次使用写入 .milimili-resources 标识。该目录不得作为静态资源发布或与其他实例共用。
+服务端留空 `RESOURCE_ROOT` 时仅接受 Protocol 3。启用文件功能时给运行用户准备独占的空目录，权限 700，使用真实绝对路径，不经过符号链接。需支持 POSIX 目录描述符、硬链接、fsync 和 flock，staging 与 objects 必须同卷。首次使用写入 .milimili-resources 标识。该目录不得作为静态资源发布或与其他实例共用。
 
-配置 `RESOURCE_ROOT` 后启动单 Worker，仅接受 Protocol 4。确认反向代理允许 GET、POST、PUT、DELETE、Range 和至少一个完整密文块。确认 `/auth/chat-key` 宣告版本 4 后再开放写入。产生 Envelope 4 积压后禁止清空配置回退到 Protocol 3。联合备份及恢复必须包含同一停写窗口的资源目录，避免孤立文件被清理。
+配置 `RESOURCE_ROOT` 后启动单 Worker，仅接受 Protocol 4。确认反向代理允许 GET、POST、PUT、PATCH、DELETE、Range 和至少一个完整密文块（默认 1048576 + 28 字节）。确认 `/auth/chat-key` 宣告版本 4 后再开放写入。产生 Envelope 4 积压后禁止清空配置回退到 Protocol 3。联合备份及恢复必须包含同一停写窗口的资源目录，避免孤立文件被清理。
 
 | Backend 变量 | 默认值 | 含义 |
 | --- | ---: | --- |
@@ -203,7 +208,7 @@ docker compose -p milimili-prod exec -T postgres pg_dump -U milimili -d milimili
 检查命令退出状态及归档目录中的业务表。列出目录只能确认归档目录可读，不能证明完整恢复成功。
 
 > [!WARNING]
-> PostgreSQL 保存投递进度和暂存密文，JetStream 保存信箱副本。停止 Backend 后，按同一维护窗口保全数据库、JetStream 卷和对应密钥。对文件卷做离线复制前先停止该实例的 NATS，完成后在启动 Backend 前恢复 NATS。密钥独立加密保存，本机副本不能代替异地备份。
+> PostgreSQL 保存投递进度和暂存密文，JetStream 保存信箱副本。停止 Backend 后，按同一维护窗口保全数据库、JetStream 卷和对应密钥。启用资源时同一时间点备份整个 `RESOURCE_ROOT`，包括隐藏标记、暂存文件、已发布文件和头像。对文件卷做离线复制前先停止该实例的 NATS，完成后在启动 Backend 前恢复 NATS。密钥独立加密保存，本机副本不能代替异地备份。
 
 恢复时先在隔离实例配对恢复数据、原密钥及兼容版本，校验权限、积压、重投和回执。不同时间点的数据可能导致漏投或重复。完整联合恢复、突然断电、卷损坏及主机永久丢失尚未验证。旧明文版本不能接管加密积压。不要通过删卷、清空 Stream、重置数据库或换密钥回滚。
 
@@ -238,11 +243,3 @@ SELECT count(*), sum(octet_length(outbox)) FROM message_acceptances WHERE outbox
 ## 头像与 A2UI 媒体上线
 
 沿用已启用的 RESOURCE_ROOT 和 Protocol 4，无新增迁移或配置。部署更新后的服务端，确认资源进程能在私有根目录创建 avatars，并将此目录纳入持久化卷、备份和权限检查。禁止将资源目录直接映射为静态站点。反向代理须允许 /resources/avatars 下的 GET、PUT、DELETE、条件请求及至少 147456 字节的上传。头像明文长期保留，不计入临时文件配额，需预留磁盘空间。升级 macOS、Windows 客户端后再启用发送方的 A2UI 媒体组件。
-
-## M6.5 直接升级至 M6.7
-
-1. 在维护窗口停止旧 Backend 与管理工具，保留 PostgreSQL、NATS JetStream 数据卷及其正常运行配置。备份数据库、消息队列、原聊天密钥文件及配置。不要重新生成聊天密钥或清空信箱。
-2. 按本文文件资源章节准备空的私有持久化目录及容量，设置 RESOURCE_ROOT 以启用 Protocol 4。核对反向代理透传 Authorization、X-Client-Proof、Range、原始路径与查询，允许 POST /auth/challenge。预留逐请求一次挑战的流量，关闭认证内容日志。
-3. 在 backend 执行 `uv sync --locked` 和 `uv run --locked alembic upgrade head`，确认依次应用 6a6600000001 和 6a6700000001。后者增加 sessions.client_key 和 client_challenges。无需重新初始化用户、角色或消息数据。新依赖 cryptography 由锁文件安装。
-4. 启动新 Backend，检查数据库版本、资源根目录和原 JetStream 积压。同步更新管理员脚本和两种桌面客户端。旧客户端无法继续使用 Bearer，旧会话缺少公钥，须使用原账号密码重新登录。保留原安装标识及本地历史，以便符合投递条件的设备继续补收。
-5. 检查重启恢复、跨设备发送及补收、附件上传下载、撤销和管理员操作。出现异常应停止流量并保留现场。旧版本无法强制验签，禁止直接切回旧代码并沿用有效会话。恢复备份前核对新增消息与撤销记录，避免恢复旧授权。
