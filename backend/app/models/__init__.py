@@ -6,8 +6,10 @@ from app.models.conversation import Conversation
 from app.models.conversation_member import ConversationMember
 
 from app.models.messaging import Acceptance, Target, KeyState
+from app.models.resource import Resource, FileDelivery
 
 __all__ = [
+    "Resource", "FileDelivery",
     "Acceptance", "Target", "KeyState",
     "RolePermission",
     "Device",

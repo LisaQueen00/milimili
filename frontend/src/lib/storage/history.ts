@@ -3,6 +3,19 @@ import { loadUnread } from './unread'
 import { savePreference } from './preferences'
 import { clearUnread } from '../../features/messaging/unread'
 
+export async function deleteLocalMessage(db: MilimiliDatabase, id: string) {
+  await db.transaction('rw', [db.messages, db.resourceReferences, db.transferTasks,
+    db.pendingUpdates, db.surfaceDrafts, db.deliveries], async () => {
+    const refs = await db.resourceReferences.where('message').equals(id).primaryKeys()
+    await db.transferTasks.where('remote').anyOf(refs).delete()
+    await db.resourceReferences.bulkDelete(refs)
+    await db.surfaceDrafts.where('message_id').equals(id).delete()
+    await db.pendingUpdates.where('target_message_id').equals(id).delete()
+    await db.deliveries.where('message_id').equals(id).delete()
+    await db.messages.delete(id)
+  })
+}
+
 export async function clearConversationHistory(
   db: MilimiliDatabase,
   conversationId: string,
@@ -11,6 +24,7 @@ export async function clearConversationHistory(
     'rw',
     [
       db.pendingUpdates, db.surfaceDrafts,
+      db.transferTasks, db.resourceReferences,
       db.messages,
       db.outgoing,
       db.deliveries,
@@ -18,6 +32,8 @@ export async function clearConversationHistory(
     ],
     async () => {
       await db.pendingUpdates.where('conversation_id').equals(conversationId).delete()
+      await db.transferTasks.where('conversation').equals(conversationId).and(t=>!!t.message).delete()
+      await db.resourceReferences.where('conversation').equals(conversationId).delete()
       await db.surfaceDrafts.where('conversation_id').equals(conversationId).delete()
       await db.messages
         .where('conversation_id')
@@ -27,6 +43,7 @@ export async function clearConversationHistory(
       await db.outgoing
         .where('payload.conversation_id')
         .equals(conversationId)
+        .and(item=>!item.payload.resource_ids)
         .delete()
 
       await db.deliveries
@@ -99,6 +116,7 @@ export async function clearAllHistory(
     'rw',
     [
       db.pendingUpdates, db.surfaceDrafts,
+      db.transferTasks, db.resourceReferences,
       db.messages,
       db.outgoing,
       db.deliveries,
@@ -106,9 +124,11 @@ export async function clearAllHistory(
     ],
     async () => {
       await db.pendingUpdates.clear()
+      await db.transferTasks.filter(t=>!!t.message).delete()
+      await db.resourceReferences.clear()
       await db.surfaceDrafts.clear()
       await db.messages.clear()
-      await db.outgoing.clear()
+      await db.outgoing.filter(item=>!item.payload.resource_ids).delete()
       await db.deliveries.clear()
       await savePreference(db, 'unread', {})
     },

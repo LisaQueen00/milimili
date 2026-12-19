@@ -42,7 +42,7 @@ def main():
             trusted.headers.get(
                 "access-control-allow-credentials"
             )
-            == "true"
+            is None
         )
 
         # 2. 非可信来源发起实际 POST 请求
@@ -73,7 +73,15 @@ def main():
         )
 
         print("Missing Origin:", missing.status_code)
-        assert missing.status_code == 403
+        assert missing.status_code == 401
+        preflight = client.options("/auth/me", headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Authorization",
+        })
+        assert preflight.status_code == 200
+        assert "access-control-allow-credentials" not in preflight.headers
+        assert "authorization" in preflight.headers["access-control-allow-headers"].lower()
 
         # 4. 只读请求不受 Origin Guard 限制
         public_get = client.get("/")

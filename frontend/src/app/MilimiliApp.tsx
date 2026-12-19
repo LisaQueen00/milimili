@@ -1,3 +1,4 @@
+import { cleanupEstimate } from '../lib/storage/usage'
 import {
   prepareMessageSound,
   playMessageSound,
@@ -229,7 +230,6 @@ export default function MilimiliApp({
       room.type === 'group'
         ? `${senderName}: ${message.content}`
         : message.content,
-      room.id,
     )
   }
 
@@ -627,8 +627,10 @@ export default function MilimiliApp({
   async function clearRoomHistory(room: ConversationView) {
     setMenu(null)
 
+    const estimate=await cleanupEstimate(user.id,room.id).catch(()=>null)
+    if(!estimate){setActionError('无法估算清理范围');return}
     const confirmed = window.confirm(
-      `确定清空「${room.displayName}」在当前设备上的聊天记录吗？此操作无法撤销，不影响其他设备及群成员。`,
+      `确定清空「${room.displayName}」在当前设备上的聊天记录吗？${estimate}此操作无法撤销，不影响其他设备及群成员。`,
     )
 
     if (!confirmed) return
@@ -1012,7 +1014,9 @@ export default function MilimiliApp({
 
           {page === 0 ? (
             chat ? (
+              <>
               <Thread
+                account={user.id}
                 key={`${chat.id}-${searchRevision}`}
                 jump={jump}
                 chat={chat}
@@ -1030,6 +1034,7 @@ export default function MilimiliApp({
                   }))
                 }
               />
+              </>
             ) : (
               <>
                 <Header>
@@ -1093,6 +1098,7 @@ export default function MilimiliApp({
                 )
               ) : (
                 <Settings
+                  rooms={conversations}
                   key={category}
                   user={user}
                   onLogout={onLogout}

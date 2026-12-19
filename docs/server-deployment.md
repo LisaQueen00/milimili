@@ -62,12 +62,12 @@ DATABASE_URL=postgresql+psycopg://milimili:REPLACE_WITH_DATABASE_PASSWORD@127.0.
 NATS_URL=nats://127.0.0.1:4222
 NATS_TOKEN=REPLACE_WITH_NATS_TOKEN
 CHAT_KEY_FILE=/absolute/path/to/secrets/chat.key
-ALLOWED_ORIGINS=https://chat.example.com
+ALLOWED_ORIGINS=https://im.example.com
 ALLOW_LOCAL_HTTP=0
 ```
 
 - `DATABASE_URL` 使用对应的宿主机端口，密码中的特殊字符需 URL 编码。`NATS_URL` 与 `NATS_TOKEN` 必须匹配该实例。
-- `ALLOWED_ORIGINS` 填写浏览器页面的来源，包含协议、主机和非默认端口。多个来源用逗号分隔，不含路径。只允许实际使用的来源。
+- `ALLOWED_ORIGINS` 必填，使用明确的来源列表，以逗号分隔，不含路径或通配符。正式环境可填写受控的 Server HTTPS 来源，不需要单独部署网页。开发环境按需列出 Vite 和测试工具的回环来源。HTTP 和 Socket.IO 均关闭跨域凭据，保留 Origin 校验。
 - 已导出的环境变量优先于 `.env`。迁移前核对目标地址，以下命令只输出数据库主机、端口和库名。
 
 ```bash
@@ -99,7 +99,7 @@ uv run --locked --no-dev uvicorn main:socket_app \
 
 ### 5. 配置网络入口
 
-示例假设 TLS 代理和 Backend 同机，浏览器页面位于 `https://chat.example.com`，Server 地址为 `https://im.example.com`。
+示例假设 TLS 代理和 Backend 同机，Server 地址为 `https://im.example.com`。
 
 | 入口 | 代理行为 |
 | --- | --- |
@@ -135,7 +135,7 @@ MILIMILI_BASE_URL=https://im.example.com uv run --locked --group dev python -m s
 
 沿用首次部署步骤，**从第一步开始**将所有项目名改为 `milimili-dev`。使用独立目录和凭证，例如 PostgreSQL `55464`、NATS `44264`，同步更新 Backend 的两个连接地址。密钥目录改用 `$HOME/.milimili-dev/secrets`，配置中写实际绝对路径。
 
-在 `backend/.env` 设置 `ALLOW_LOCAL_HTTP=1` 和 `ALLOWED_ORIGINS=http://localhost:5173`。完成初始化后改用以下命令启动，再按 [README](../README.md#开始使用)启动 Web。
+在 `backend/.env` 设置 `ALLOW_LOCAL_HTTP=1` 和 `ALLOWED_ORIGINS=http://localhost:5173`。完成初始化后改用以下命令启动，再按 [README](../README.md#开始使用)启动 UI 调试。
 
 ```bash
 uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --workers 1
@@ -145,9 +145,13 @@ uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --
 
 ## 版本升级
 
-**M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备同版 Web 静态资源与原生安装包，安排同一维护窗口切换。
+**Bearer Session。** HTTP 使用 `Authorization: Bearer`，Socket.IO 使用 `auth.token`。旧 Cookie 不再用于认证，显式请求 `auth_mode: "cookie"` 会被拒绝。保留历史设备、设备代次和信箱，不需要为认证切换迁移数据库。客户端类型、安装 UUID 和令牌均不能证明应用来自官方。
 
-实时握手要求 Socket Protocol 2，新消息使用 Envelope 2。旧握手在消费前被拒绝。保留原数据库、Stream、Durable Consumer、密钥及客户端身份，不清空积压或代替设备确认。在原设备代次、成员资格和原始有效期内，升级客户端可补收兼容的 Envelope 1 加密文本。详见[协议兼容性](message-protocol.md#upgrade)。
+**M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备配套的 Windows 和 macOS 客户端，安排同一维护窗口切换。
+
+**升级至 Socket Protocol 3。** 停写后退出所有旧 Backend 进程和旧连接，确认没有旧实例继续消费同一信箱。配套更新客户端及测试工具。新客户端要求服务端声明版本 3 和本地严格 gzip 解码支持；已发布的旧客户端可能只显示连接异常或反复重连。产生 Envelope 3 待发、Outbox 或信箱积压后，禁止直接回滚到仅支持 1、2 的版本。保留原信封并使用兼容版本恢复，不能通过清空信箱回滚。
+
+旧握手在消费前被拒绝。保留原数据库、Stream、Durable Consumer、密钥及客户端身份，不清空积压或代替设备确认。在原设备代次、成员资格和原始有效期内，升级客户端可补收兼容的 Envelope 1 加密文本。详见[协议兼容性](message-protocol.md#upgrade)。
 
 1. **核对实例。** 记录当前版本、Compose 项目名、实际卷、端口和密钥路径。准备目标版本并比较两个 `.env.example`，保留原有配置。可先做[数据库预备份](#备份与恢复)并检查归档。
 2. **停写。** 通知客户端，尽量完成在线交付。停止旧 Backend，确认服务管理器不会自动拉起。停止后再做最终备份，已有信箱的实例同时保全 JetStream 数据和原密钥。
@@ -166,6 +170,23 @@ uv run --locked --no-dev alembic current
 **最后恢复服务。** 启动单 Worker，升级客户端，完成[冒烟测试](#6-验证服务)后再开放写入。
 
 从 M6.3 跨版本升级前保留客户端本地数据。旧内存积压无法迁移，旧 Session 被撤销，旧明文协议被拒绝。升级客户端后重新登录，旧版未确认记录由用户决定是否重发。
+
+## 文件资源
+
+当前 Protocol 3 客户端使用空的 `RESOURCE_ROOT`。启用前按[文件协议](resource-protocol.md)准备配套 Protocol 4 客户端，停止所有旧连接和旧进程，备份原数据库、信箱和密钥，执行上述锁定依赖同步和 Alembic 迁移（资源版本 `6a6600000001`）。给运行用户准备独占的空目录，权限 700，使用真实绝对路径，不经过符号链接。需支持 POSIX 目录描述符、硬链接、fsync 和 flock，staging 与 objects 必须同卷。首次使用写入 .milimili-resources 标识。该目录不得作为静态资源发布或与其他实例共用。
+
+配置 `RESOURCE_ROOT` 后启动单 Worker，仅接受 Protocol 4。确认反向代理允许 GET、POST、PUT、DELETE、Range 和至少一个完整密文块。确认 `/auth/chat-key` 宣告版本 4 后再开放写入。产生 Envelope 4 积压后禁止清空配置回退到 Protocol 3。联合备份及恢复必须包含同一停写窗口的资源目录，避免孤立文件被清理。
+
+| Backend 变量 | 默认值 | 含义 |
+| --- | ---: | --- |
+| RESOURCE_DAYS | 7 | 发布后最多天数，上限 7 |
+| RESOURCE_IDLE_HOURS / RESOURCE_READY_HOURS | 24 / 24 | 上传空闲和未发布超时 |
+| RESOURCE_MAX_BYTES | 104857600 | 单文件原始上限 |
+| RESOURCE_USER_BYTES / RESOURCE_UPLOADS | 536870912 / 3 | 每账号未发布密文额度与上传任务数 |
+| RESOURCE_TOTAL_BYTES / RESOURCE_FREE_BYTES | 10737418240 / 5368709120 | 全部密文额度与磁盘保留量 |
+| RESOURCE_CHUNK_BYTES | 1048576 | 原始分块字节数，最多 16 MiB，已有资源保留原规格 |
+
+资源开发实例配套使用[Protocol 4 客户端](client-build.md#文件资源开发验收)。启用后 `/auth/chat-key` 同时返回只读资源参数。变更分块配置不影响已有上传的分块规格。勿将本接口响应写入日志。
 
 ## 备份与恢复
 
@@ -213,3 +234,7 @@ SELECT count(*), sum(octet_length(outbox)) FROM message_acceptances WHERE outbox
 | 密钥校验失败 | 检查绝对路径、运行用户、目录 `700`、普通文件 `600` 和原密钥备份。禁止用新密钥替换 |
 | `Mailbox recovery` 持续出现 | 检查 NATS 容器、Token、磁盘和 Stream 参数。已有 Stream 配置不匹配时 Backend 不会自动覆盖，先恢复匹配配置 |
 | 已接受但未送达 | 检查设备在线状态、有效成员资格及分发积压。消费、取消或到期可释放信箱容量，元数据另按保留期清理 |
+
+## 头像与 A2UI 媒体上线
+
+沿用已启用的 RESOURCE_ROOT 和 Protocol 4，无新增迁移或配置。部署更新后的服务端，确认资源进程能在私有根目录创建 avatars，并将此目录纳入持久化卷、备份和权限检查。禁止将资源目录直接映射为静态站点。反向代理须允许 /resources/avatars 下的 GET、PUT、DELETE、条件请求及至少 147456 字节的上传。头像明文长期保留，不计入临时文件配额，需预留磁盘空间。升级 macOS、Windows 客户端后再启用发送方的 A2UI 媒体组件。

@@ -9,6 +9,7 @@ from app.messaging.operations import inherited_plan
 from app.messaging.outbox import publish
 from app.messaging.service import device_target, devices, reserve
 from app.models import Target
+from app.resources.lifecycle import grant_devices
 
 
 async def dispatch(broker: Mailboxes, box: Mailbox, msg: Msg) -> bool:
@@ -41,7 +42,10 @@ async def dispatch(broker: Mailboxes, box: Mailbox, msg: Msg) -> bool:
                 if not plan:
                     return False
                 await reserve(db, len(plan))
-                db.add_all(device_target(row, device) for device in plan)
+                targets = [device_target(row, device) for device in plan]
+                db.add_all(targets)
+                if event.resource_ids:
+                    await grant_devices(db, event.id, targets)
             row.state = "planned"
         tids = list(await db.scalars(children.with_only_columns(Target.id).where(
             Target.state == "pending").limit(32)))

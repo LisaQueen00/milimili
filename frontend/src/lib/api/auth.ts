@@ -1,6 +1,5 @@
 import { apiRequest } from './client'
 import {
-  getAuthMode,
   setSessionToken,
   clearSessionToken,
 } from '../auth/session'
@@ -27,32 +26,20 @@ interface TokenLoginResponse extends AuthUser {
 export async function login(
   data: LoginRequest,
 ): Promise<AuthUser> {
-  const authMode = getAuthMode()
-
-  const result = await apiRequest<
-    AuthUser | TokenLoginResponse
-  >('/auth/login', {
+  const result = await apiRequest<TokenLoginResponse>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({
       ...data,
       ...getClientDevice(),
       installation_id: await installationId(),
-      auth_mode: authMode,
+      auth_mode: 'bearer',
     }),
   })
 
-  if (authMode === 'bearer') {
-    if (
-      !('token' in result) ||
-      typeof result.token !== 'string' ||
-      !result.token ||
-      result.token_type !== 'Bearer'
-    ) {
-      throw new Error('Invalid login token response')
-    }
-
-    await setSessionToken(result.token)
+  if (typeof result.token !== 'string' || !result.token || result.token_type !== 'Bearer') {
+    throw new Error('Invalid login token response')
   }
+  await setSessionToken(result.token)
 
   return {
     id: result.id,

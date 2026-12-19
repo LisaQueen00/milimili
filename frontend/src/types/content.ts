@@ -7,6 +7,7 @@ export interface StructuredContent {
 }
 
 export interface Route {
+  resource_ids?: string[]
   operation?: 'message.create' | 'message.update' | 'message.action' | 'message.feedback'
   target_message_id?: string
   revision?: number

@@ -84,10 +84,23 @@ async def main(username: str, password: str) -> None:
 
                 print("[PASS] Session management")
 
+            legacy = socketio.AsyncClient(reconnection=False)
+            try:
+                await legacy.connect(
+                    BASE_URL, transports=["websocket"], auth={"protocol_version": 3},
+                    headers={"Origin": "http://localhost:5173", "Cookie": f"milimili_session={token}"},
+                )
+            except socketio.exceptions.ConnectionError:
+                print("[PASS] Socket.IO cookie-only handshake rejected")
+            else:
+                raise AssertionError("Cookie-only connection accepted")
+            finally:
+                await legacy.disconnect()
+
             # 4. Socket.IO Token 鉴权
             await sio.connect(
                 BASE_URL,
-                auth={"token": token, "protocol_version": 2},
+                auth={"token": token, "protocol_version": 3},
                 transports=["websocket"],
             )
 

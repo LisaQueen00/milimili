@@ -4,22 +4,24 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 
 ## Upgrade
 
-客户端与服务端配套升级。Socket.IO 握手携带整数 `protocol_version: 2`。旧握手在绑定信箱前被拒绝。保留原数据库、信箱卷、密钥、安装身份和客户端站点数据。不要通过删除积压或代替客户端 ACK 完成升级。
+启用[文件资源](resource-protocol.md)的实例使用 Socket Protocol 4，新增 Envelope 4 绑定资源引用。以下 Protocol 3 说明适用于未启用资源的实例。两个版本不在同一进程并行接受。
+
+客户端与服务端配套升级。Socket.IO 握手携带整数 `protocol_version: 3`。旧握手在绑定信箱前被拒绝。保留原数据库、信箱卷、密钥、安装身份和客户端站点数据。不要通过删除积压或代替客户端 ACK 完成升级。
 
 - Envelope 1 仅用于已有加密文本及原信封重试，AAD 为 `[1,key_id,conversation_id,client_message_id,sender_id]`。
-- 新客户端使用 Envelope 2。旧设备在原代次、成员资格及 30 天有效期内升级后可补收兼容消息。升级不会延长期限。旧记录没有可信来源设备时不允许追加操作。
+- 新客户端使用未压缩的 Envelope 2 或 gzip 压缩的 Envelope 3。旧设备在原代次、成员资格及 30 天有效期内升级后可补收兼容消息。升级不会延长期限。旧记录没有可信来源设备时不允许追加操作。
 - 旧明文客户端必须先升级。历史记录保留在原设备，旧版未确认且没有加密信封的发送记录保留供用户判断，不自动重发。启用新操作后不要直接回退到只理解旧协议的客户端或服务端。
 
-升级验收时，在隔离实例中让接收设备离线，先写入一条 Envelope 1 文本。用该设备的原 Session 尝试旧版握手，应被拒绝。再用同一 Session 以 Socket Protocol 2 连接，核对消息 ID 和完整信封与发布时一致。实际客户端解密并完成本地事务后才可确认。仓库根目录的 `bash backend/scripts/integration.sh a2ui` 覆盖握手、原信封比对和确认，旧文本的浏览器解密由 `all` 套件单独覆盖。
+升级验收时，在隔离实例中让接收设备离线，先写入 Envelope 1 和 3 文本并重试原压缩信封。用该设备的原 Session 尝试旧版握手，应被拒绝。再用同一 Session 以 Socket Protocol 3 连接，核对消息 ID 和完整信封与发布时一致。实际客户端解密并完成本地事务后才可确认。仓库根目录的 `bash backend/scripts/integration.sh a2ui` 覆盖握手、原信封比对和确认，旧文本的浏览器解密由 `all` 套件单独覆盖。
 
 ## Envelope
 
 `conversation:send` 携带 `conversation_id`、`client_message_id`、`envelope` 及下表中的路由字段。账号和设备来自服务端认证 Session。`envelope` 含 `protocol_version`、`key_id`、`nonce`、`ciphertext`。每次新发送用 Web Crypto 生成随机 12 字节 nonce，AES-256-GCM 认证标签为 128 位，nonce 和附带标签的密文使用标准 Base64。
 
-以下数组以不带空格的 JSON 序列化并编码为 UTF-8，作为第二版 AAD。UUID 使用标准小写连字符形式。
+以下数组以不带空格的 JSON 序列化并编码为 UTF-8，作为 Envelope 2 和 3 的 AAD。UUID 使用标准小写连字符形式。
 
 ```text
-[2,key_id,conversation_id,client_message_id,sender_id,operation,target_message_id,revision,source_action_id,closed]
+[protocol_version,key_id,conversation_id,client_message_id,sender_id,operation,target_message_id,revision,source_action_id,closed]
 ```
 
 缺省操作为 `message.create`，未使用的 ID 为 `null`，初始版本为 `0`，`closed` 默认为 `false`。同一发送重试必须复用原 UUIDv7、路由和加密信封。会话锁串行化资格、版本、Sequence 与 Outbox 入账。容量不足或结果不确定时保留原待发记录，`pending` 不代表永久失败。
@@ -35,9 +37,19 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 
 服务端根据原消息、Session、成员资格标识和设备代次校验路由。只有原生产账号可更新或反馈。动作发起设备必须已获原投递，生产账号不能以接收人身份操作自己的卡片。私人反馈必须引用本消息下的动作服务端 ID，生产方不可指定目标账号。用户层交接尚未完成时，后续分发等待原计划确定。新加入成员、离开后重入的成员和替换的设备代次不继承旧计划。
 
+## Compression
+
+客户端检查 `/auth/chat-key` 响应中的整数 `socket_protocol` 与构建指定的 3 或 4 一致，并测试本机 gzip 解码器能拒绝尾随数据和串联成员。不兼容时停止连接并提示升级。服务端独立拒绝不匹配的握手，返回 `protocol_upgrade_required`，不启动消费。此版本要求适用于所有设备。
+
+先将 Content 1 编码成 UTF-8 JSON，检查原文不超过 30720 字节。满 512 字节时用原生 CompressionStream 尝试 gzip。将 3 字节头计入压缩长度，至少省 64 字节且至少省原长的 10%，并检查含 GCM 标签和 Base64 补齐的密文字段收益。两版外层 JSON 字段等长。无收益、压缩不可用或失败时直接加密原文为 Envelope 2。
+
+Envelope 3 的 AES-GCM 明文依次是算法字节 `0x01`、原文长度（无符号 16 位大端）及单个 gzip 成员。头和载荷一起加密认证。AAD 首项为实际整数信封版本。每条独立压缩，不得向正文注入认证凭据、密钥或与外部输入混合的秘密。密文长度仍可观察。
+
+先验证 GCM，再按认证后的长度有界读取，拒绝未知算法、错误长度、损坏、截断、额外成员和尾随数据。认证失败不确认。认证通过但内容非法时沿用持久化拒绝流程，不产生成功回执。重试直接使用已保存的原信封。压缩不改变本地历史格式。
+
 ## Content
 
-信封内为 UTF-8 JSON，包含 `version: 1`、与 AAD 一致的 `operation`、`type` 和非空 `content`。`content` 最多 4096 个 JavaScript 字符单元，用于文本、Markdown 或结构化内容的预览、通知、复制、搜索与降级摘要。表单值不应写入摘要。
+还原后的正文为 UTF-8 JSON，包含 `version: 1`、与 AAD 一致的 `operation`、`type` 和非空 `content`。`content` 最多 4096 个 JavaScript 字符单元，用于文本、Markdown 或结构化内容的预览、通知、复制、搜索与降级摘要。表单值不应写入摘要。
 
 | 类型或操作 | 加密正文的其余字段 |
 | --- | --- |
@@ -52,7 +64,7 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 
 ## Persistence
 
-`conversation:event` 附带服务端 ID、发送人、Sequence、创建时间与原消息到期时间。Dexie v3 按 Server 和账号隔离。客户端在同一事务保存最新状态、必要的待处理事件、去重结果和未读变化。成功提交后发送 `message:ack`，Backend 保存设备结果后再确认 Broker。只有创建消息的有效接收设备确认保存会产生用户级送达回执。
+`conversation:event` 附带服务端 ID、发送人、Sequence、创建时间与原消息到期时间。Dexie v4 按 Server 和账号隔离。客户端在同一事务保存最新状态、必要的待处理事件、去重结果和未读变化。成功提交后发送 `message:ack`，Backend 保存设备结果后再确认 Broker。只有创建消息的有效接收设备确认保存会产生用户级送达回执。
 
 - 创建消息无法渲染时保留可用摘要。认证通过但正文非法时记录 `rejected_invalid_content`。本机屏蔽及历史清理对应 `discarded_by_local_policy` 和 `discarded_by_history_policy`。解密、运行模块加载或本地事务失败时不提前确认。
 - 每条消息独立使用 MessageProcessor。客户端从公开组件模型、数据模型和 Surface ID 生成可重建的完整快照。快照保留协议和 Catalog 版本，公共版本保存在消息记录。离屏时卸载运行态，返回后从本地重建。
@@ -61,3 +73,7 @@ milimili 使用同一条可靠链路承载文本、富文本、结构化界面�
 - 所有操作共用原消息开始的 30 天期限，生产方可通过公共更新的 `closed: true` 提前结束。到期或关闭后保留本地历史和最后快照，停止交互。投递账本沿用现有清理周期，默认 37 天。
 
 完整加密前正文及规范化快照各限 30 KiB，动作和单 Surface 草稿各限 8 KiB。待补齐操作每条消息最多 32 条、每个本地库最多 256 条，满额时不确认无法保存的事件。密文含标签最多 32 KiB，Socket.IO 请求和 Stream 单消息上限均为 64 KiB。沿用原 Outbox 与信箱容量背压。
+
+## A2UI 文件引用
+
+启用 Protocol 4 后，message.create 的 Envelope 4 可携带 type 为 a2ui 的 Content 1，正文同时包含非空 content、ui 及 attachments，外层 resource_ids 按[资源协议](resource-protocol.md)逐项绑定。普通无附件消息继续使用已有版本。message.update 仍不能附带新资源。客户端在增量更新或完整快照生成后检查每个媒体组件的 resourceId，拒绝超出根消息集合的引用。新文件需要创建新的根消息。旧客户端可能拒绝新的 A2UI 媒体正文，发布前请先升级接收端。

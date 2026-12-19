@@ -54,6 +54,7 @@ pub async fn realtime_connect(
     state: State<'_, RealtimeState>,
     server_url: String,
     token: String,
+    protocol: u8,
     connection_id: u64,
 ) -> Result<(), String> {
     if token.is_empty() {
@@ -86,7 +87,7 @@ pub async fn realtime_connect(
     let mut builder = ClientBuilder::new(server_url)
         .namespace("/")
         .transport_type(TransportType::Websocket)
-        .auth(json!({ "token": token, "protocol_version": 2 }))
+        .auth(json!({ "token": token, "protocol_version": protocol }))
         .reconnect(true)
         .reconnect_on_disconnect(false)
         .reconnect_delay(1000, 5000);

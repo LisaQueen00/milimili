@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 
 import { getServerUrl } from '../config/server'
 import { getSessionToken } from '../auth/session'
+import { socketProtocol } from '../crypto/compression'
 
 import type { EncryptedEvent, MessageDeliveredEvent } from '../../types/message'
 
@@ -166,6 +167,7 @@ class NativeSocket extends EventDispatcher {
                 if (connectionId !== this.connectionId) return
 
                 await invoke('realtime_connect', {
+                    protocol: socketProtocol,
                     serverUrl: getServerUrl(),
                     token,
                     connectionId,

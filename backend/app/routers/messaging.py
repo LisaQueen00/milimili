@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Body
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import ALLOW_LOCAL_HTTP
+from app.core import config
+from app.core.config import ALLOW_LOCAL_HTTP, SOCKET_PROTOCOL
 from app.core.dependencies import get_authenticated_session
 from app.db.session import get_db
 from app.messaging.receipts import receipt, visible_messages
@@ -36,9 +37,15 @@ async def reader(
 
 
 @router.post("/auth/chat-key")
-async def chat_key(uid: Annotated[UUID, Depends(reader)]) -> dict[str, str]:
+async def chat_key(uid: Annotated[UUID, Depends(reader)]) -> dict[str, str | int | dict[str, int]]:
     key_id, key = await load_key()
-    return {"key_id": key_id, "key": key, "user_id": str(uid)}
+    result = {"socket_protocol": SOCKET_PROTOCOL, "key_id": key_id, "key": key, "user_id": str(uid)}
+    if config.RESOURCE_ROOT:
+        result["resource_limits"] = dict(
+            format_version=config.RESOURCE_FORMAT, chunk_size=config.RESOURCE_CHUNK_BYTES,
+            max_file_size=config.RESOURCE_MAX_BYTES, max_resources_per_message=config.RESOURCE_REFERENCES,
+        )
+    return result
 
 
 @router.post("/messages/receipts")

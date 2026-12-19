@@ -20,6 +20,7 @@ from app.routers.messaging import router as messaging_router
 from app.realtime import server
 from app.services.chat_key_service import load_key
 from app.core.config import NATS_TOKEN
+from app.core import config
 
 
 @asynccontextmanager
@@ -27,6 +28,10 @@ async def lifespan(app: FastAPI):
     if not NATS_TOKEN:
         raise RuntimeError("Configure NATS_TOKEN")
     server.key_id = (await load_key())[0]
+    resources = None
+    if config.RESOURCE_ROOT:
+        storage.check_root()
+        resources = asyncio.create_task(resource_cleanup())
     try:
         cleanup_task = asyncio.create_task(cleanup_loop())
         try:
@@ -36,6 +41,10 @@ async def lifespan(app: FastAPI):
             with suppress(asyncio.CancelledError):
                 await cleanup_task
     finally:
+        if resources:
+            resources.cancel()
+            with suppress(asyncio.CancelledError):
+                await resources
         server.key_id = None
         connections.inflight.clear()
         connections.online.clear()
@@ -52,7 +61,7 @@ app.add_middleware(OriginGuardMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(ALLOWED_ORIGINS),
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )
@@ -60,6 +69,12 @@ app.include_router(auth_router)
 app.include_router(messaging_router)
 app.include_router(users_router)
 app.include_router(conversations_router)
+if config.RESOURCE_ROOT:
+    from app.resources import storage
+    from app.resources.lifecycle import cleanup_loop as resource_cleanup
+    from app.routers.resources import router as resources_router
+
+    app.include_router(resources_router)
 
 
 @app.get("/")

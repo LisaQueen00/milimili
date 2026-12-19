@@ -1,3 +1,5 @@
+import { MediaContext } from '../../lib/a2ui/media'
+import {useFiles} from './useFiles'
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -22,6 +24,7 @@ export type Draft = {
 }
 
 type Props = {
+  account: string
   chat: ConversationView
   back: () => void
   details: () => void
@@ -40,12 +43,18 @@ export function Thread({
   details,
   draft,
   edit,
-  messages,
+  messages: existing,
+  account,
   connected,
   send,
   retry,
   jump,
 }: Props) {
+  const files=useFiles(account,chat.id)
+  const messages:MessageView[]=[...existing,...files.pending.filter(t=>!existing.some(m=>m.key===t.id)).map(t=>({
+    key:t.id,clientMessageId:t.id,senderId:account,mine:true,content:t.caption??'',createdAt:t.created!,
+    status:'sending' as const,deliveredTo:[]
+  }))]
   const [submitting, setSubmitting] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const submittingRef = useRef(false)
@@ -152,7 +161,7 @@ export function Thread({
   }, [draft.text])
 
   async function submit() {
-    if (submittingRef.current || !draft.text.trim()) {
+    if (submittingRef.current || !!files.busy || (!draft.text.trim() && !files.has)) {
       return
     }
 
@@ -160,7 +169,7 @@ export function Thread({
     setSubmitting(true)
 
     try {
-      if (await send(draft.text)) {
+      if (await (files.has?files.send(draft.text):send(draft.text))) {
         edit({ text: '' })
         setEmojiOpen(false)
       }
@@ -291,6 +300,7 @@ export function Thread({
                     {formatMessageDate(message.createdAt)}
                   </div>
                 )}
+              <MediaContext.Provider value={(kind,id)=>files.component(message,kind,id)}>
               <MessageBubble
                 message={message}
                 highlightQuery={keyword}
@@ -303,7 +313,8 @@ export function Thread({
                   )?.display_name ?? '未知成员'
                 }
                 retry={() => retry(message.clientMessageId)}
-              />
+              >{files.cards(message)}</MessageBubble>
+              </MediaContext.Provider>
               </Fragment>
             ))}
           </div>
@@ -311,6 +322,7 @@ export function Thread({
       </div>
 
       <footer className="relative mx-2 mb-[max(8px,env(safe-area-inset-bottom))] shrink-0 rounded-xl border border-border bg-surface p-1.5 shadow-xs focus-within:border-outline focus-within:ring-1 focus-within:ring-outline desktop:mx-[clamp(24px,2.4vw,52px)] desktop:mb-6 desktop:p-2.5">
+        {files.tray}
         {emojiOpen && (
           <div className="absolute right-0 bottom-full z-20 mb-2 grid grid-cols-6 gap-1 rounded-xl border border-border bg-surface p-2 shadow-lg">
             {[
@@ -339,12 +351,13 @@ export function Thread({
         )}
 
         <div className="flex items-center gap-1 desktop:gap-3">
-          <IconButton title="添加图片" disabled>
+          <IconButton title="添加附件" disabled={!files.enabled || submitting} onClick={files.pick}>
             <Paperclip />
           </IconButton>
 
           <textarea
             ref={input}
+            onPaste={files.paste}
             aria-label="输入消息"
             className="max-h-36 min-w-0 flex-1 resize-none overflow-y-auto rounded-md outline-none text-base desktop:text-[15px]"
             rows={1}
@@ -378,7 +391,7 @@ export function Thread({
           <IconButton
             title="发送"
             variant="primary"
-            disabled={submitting || !draft.text.trim()}
+            disabled={submitting || !!files.busy || (!draft.text.trim() && !files.has)}
             onClick={submit}
           >
             <SendHorizontal />

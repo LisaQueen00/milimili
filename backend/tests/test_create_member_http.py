@@ -3,7 +3,6 @@ import asyncio
 import getpass
 import json
 import secrets
-from http.cookies import SimpleCookie
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -24,7 +23,7 @@ def request(method, path, body=None, token=None):
         body = json.dumps(body).encode("utf-8")
 
     if token is not None:
-        headers["Cookie"] = f"milimili_session={token}"
+        headers["Authorization"] = f"Bearer {token}"
 
     req = Request(
         BASE_URL + path,
@@ -82,7 +81,7 @@ def main():
         print("Anonymous create:", status)
 
         # 2. 管理员登录
-        status, _, headers = request(
+        status, result, headers = request(
             "POST",
             "/auth/login",
             {
@@ -97,9 +96,8 @@ def main():
         if status != 200:
             raise RuntimeError("Admin login failed.")
 
-        cookies = SimpleCookie()
-        cookies.load(headers.get("Set-Cookie", ""))
-        token = cookies["milimili_session"].value
+        assert "Set-Cookie" not in headers
+        token = result["token"]
 
         # 3. 正式创建测试成员
         status, data, _ = request(

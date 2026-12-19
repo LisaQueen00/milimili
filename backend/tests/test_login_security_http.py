@@ -54,29 +54,17 @@ def main(admin_password: str) -> None:
         print("Correct password:", response.status_code)
         assert response.status_code == 200
 
-        # 4. 确认服务端设置了安全 Cookie
-        cookie_header = response.headers.get("set-cookie", "")
-
-        print(
-            "HttpOnly cookie:",
-            "httponly" in cookie_header.lower(),
-        )
-        print(
-            "Secure cookie:",
-            "secure" in cookie_header.lower(),
-        )
-
-        assert "httponly" in cookie_header.lower()
-        assert "secure" in cookie_header.lower()
-
-        # 5. 撤销刚刚创建的管理员测试 Session
-        cookie_pair = cookie_header.split(";", 1)[0]
+        assert "set-cookie" not in response.headers
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["token_type"] == "Bearer"
+        token = response.json()["token"]
+        assert token
 
         response = client.post(
             "/auth/logout",
             headers={
                 "Origin": ORIGIN,
-                "Cookie": cookie_pair,
+                "Authorization": f"Bearer {token}",
             },
         )
 

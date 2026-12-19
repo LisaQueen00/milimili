@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from nats.errors import Error as BrokerError
 
-from app.core.config import ALLOWED_ORIGINS, ALLOW_LOCAL_HTTP
+from app.core.config import ALLOWED_ORIGINS, ALLOW_LOCAL_HTTP, SOCKET_PROTOCOL
 from app.db.session import AsyncSessionLocal
 from app.messaging.mailbox.jetstream import Mailbox
 from app.messaging.models import Confirmation, Send
@@ -20,7 +20,7 @@ from app.realtime.delivery import deliver_to_user
 
 sio = socketio.AsyncServer(
     async_mode="asgi", cors_allowed_origins=sorted(ALLOWED_ORIGINS),
-    cors_credentials=True, max_http_buffer_size=65536,
+    cors_credentials=False, max_http_buffer_size=65536,
 )
 log = logging.getLogger(__name__)
 key_id: str | None = None
@@ -37,8 +37,8 @@ async def connect(sid, environ, auth):
     if not isinstance(auth, dict) or not key_id:
         return False
     version = auth.get("protocol_version")
-    if type(version) is not int or version != 2:
-        return False
+    if type(version) is not int or version != SOCKET_PROTOCOL:
+        raise socketio.exceptions.ConnectionRefusedError("protocol_upgrade_required")
     identity = await authenticate_connection(environ, auth)
     if identity is None:
         return False

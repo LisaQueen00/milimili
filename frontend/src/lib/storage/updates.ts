@@ -1,3 +1,4 @@
+import { checkMedia } from '../a2ui/media'
 import { patch } from '../a2ui/runtime'
 import type { Message, Outcome } from '../../types/message'
 import type { MilimiliDatabase } from './database'
@@ -62,7 +63,7 @@ export async function drain(db: MilimiliDatabase, account: string, root: Message
       continue
     }
     try {
-      root.ui = patch(root.ui, event.ui, event.mode === 'snapshot')
+      root.ui = checkMedia(patch(root.ui, event.ui, event.mode === 'snapshot'),root.resource_ids)
       root.revision = revision
       root.content = event.content
       root.closed = event.closed

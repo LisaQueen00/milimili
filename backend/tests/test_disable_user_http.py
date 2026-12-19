@@ -3,7 +3,6 @@ import asyncio
 import getpass
 import json
 import secrets
-from http.cookies import SimpleCookie
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -26,7 +25,7 @@ def request(method, path, body=None, token=None):
         body = json.dumps(body).encode("utf-8")
 
     if token is not None:
-        headers["Cookie"] = f"milimili_session={token}"
+        headers["Authorization"] = f"Bearer {token}"
 
     req = Request(
         BASE_URL + path,
@@ -51,7 +50,7 @@ def request(method, path, body=None, token=None):
 
 
 def login(username, password):
-    status, _, headers = request(
+    status, result, headers = request(
         "POST",
         "/auth/login",
         {"installation_id": str(uuid4()), "username": username, "password": password},
@@ -60,10 +59,8 @@ def login(username, password):
     if status != 200:
         return status, None
 
-    cookies = SimpleCookie()
-    cookies.load(headers.get("Set-Cookie", ""))
-
-    return status, cookies["milimili_session"].value
+    assert "Set-Cookie" not in headers
+    return status, result["token"]
 
 
 async def cleanup(username):

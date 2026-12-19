@@ -8,7 +8,7 @@
 ![NATS JetStream 2.11.8](https://img.shields.io/badge/NATS%20JetStream-2.11.8-426582?style=flat-square)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-426582?style=flat-square)
 
-milimili 是一个自托管即时通信系统。你可以在自己的服务器上建立独立的通信空间，在 Web、macOS、Windows 和 iOS 上进行私聊和群聊。设备离线时，信箱保留待投递消息，重连后继续接收。
+milimili 是一个自托管即时通信系统。你可以在自己的服务器上建立独立的通信空间，使用 Windows 或 macOS 客户端进行私聊和群聊。设备离线时，信箱保留待投递消息，重连后继续接收。
 
 [系统架构](#architecture) · [消息投递](#message-delivery) · [开始使用](#getting-started) · [工程文档](#documentation)
 
@@ -25,7 +25,7 @@ milimili 是一个自托管即时通信系统。你可以在自己的服务器�
 ```mermaid
 flowchart TB
     subgraph Client["客户端"]
-        App["Web · macOS · Windows · iOS"] <--> Local[("本地历史与待发队列")]
+        App["Tauri · Windows · macOS"] <--> Local[("本地历史与待发队列")]
         App <--> UI["A2UI Runtime · Component Catalog"]
     end
     App <-->|HTTPS / WSS| Backend["Backend · FastAPI + Socket.IO"]
@@ -83,15 +83,17 @@ flowchart TB
 
 ## Current limitations
 
+- 当前正式支持并持续维护 Windows 和 macOS。后续移动端优先考虑 Android，Linux 保留未来支持的可能性。
+
 - Backend 仅支持单 Worker，JetStream 使用单副本，尚不支持高可用集群部署。
-- iOS 应用挂起时可能断开实时连接，恢复连接后可补收消息，尚未实现 APNs 后台推送。
+- iOS 暂停主动维护，保留现有工程和[构建说明](docs/client-build.md#ios)。应用挂起时可能断开实时连接，尚未实现 APNs 后台推送。
 - Agent 接入仍处于规划阶段，尚未实现。
 
 <a id="开始使用"></a>
 
 ## Getting started
 
-**已有 Server** — 运行 [Web 客户端](docs/client-build.md#web)或安装原生应用，在登录页填写 Server 根地址，例如 `https://im.example.com`。
+**已有 Server** — 安装 [Tauri 客户端](docs/client-build.md)，在登录页填写 Server 根地址，例如 `https://im.example.com`。
 
 **首次自托管** — 按[首次部署](docs/server-deployment.md#首次部署)启动 PostgreSQL 和 NATS，配置 Backend，完成数据库迁移、密钥初始化和管理员创建。
 
@@ -103,7 +105,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 `http://localhost:5173`，确认登录页的 Server 地址为 `http://localhost:8000`。
+浏览器仅用于 UI 调试和自动化测试。打开 `http://localhost:5173`，确认登录页的 Server 地址为 `http://localhost:8000`。
 
 ## Documentation
 
@@ -113,7 +115,7 @@ pnpm dev
 | [macOS deployment](docs/deployment-macos.md) | 配置 LaunchDaemon、隔离多个实例、管理常驻服务与检查重启恢复 |
 | [Message protocol](docs/message-protocol.md) | 协议升级、加密信封、操作授权和快照恢复 |
 | [Component catalog](docs/component-catalog.md) | 结构化内容示例、组件约束和扩展方式 |
-| [Client build](docs/client-build.md) | 运行 Web，构建和安装 macOS、Windows、iOS 客户端 |
+| [Client build](docs/client-build.md) | 构建和安装 Windows、macOS 客户端，查阅 iOS 构建步骤 |
 
 ## Integration testing
 

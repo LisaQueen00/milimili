@@ -3,12 +3,12 @@ import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 import process from 'node:process'
 
-export async function start({base,port,cid, onError}) {
+export async function start({base,port,cid, onError, resources=false}) {
   const vite = await createServer({
     configFile: false, envFile: false, logLevel: 'silent',
     optimizeDeps: { include: ['react-dom/client','lucide-react','@a2ui/react','@a2ui/web_core','@a2ui/web_core/catalogs/basic/v1','socket.io-client','dexie','zod','katex','react-markdown','echarts/core','echarts/charts','echarts/components','echarts/renderers'] },
     define: {
-      'import.meta.env.VITE_AUTH_MODE': JSON.stringify('bearer'),
+      'import.meta.env.VITE_RESOURCES': JSON.stringify(resources ? '1' : ''),
       'import.meta.env.VITE_API_BASE_URL': JSON.stringify(base),
     },
     server: { host: '127.0.0.1', port: Number(port), strictPort: true, hmr: false },
@@ -50,9 +50,9 @@ export async function start({base,port,cid, onError}) {
       const show = async () => root.render((await db.messages.toArray()).map(message =>
         createElement(Structured,{key:message.id,message})))
       const timings = []
-      async function save(message) {
+      async function save(message, event) {
         const start = performance.now()
-        const result = await persist(db,user.id,message,false)
+        const result = await persist(db,user.id,message,false,undefined,event)
         if (tool && message.target_message_id) timings.push(performance.now()-start)
         return result
       }
@@ -83,9 +83,13 @@ export async function start({base,port,cid, onError}) {
       }}
       socket.on('conversation:event', async e=>{
         const m = await decrypt(user.id,e)
-        const {outcome}=await save(m)
+        const {outcome}=await save(m,e)
         const ack=await acknowledgeMessage(m.id,outcome)
         if(!ack.ok)throw Error('ACK')
+        if (m.attachments) {
+          const { releaseDownloads } = await import('/src/lib/resources/tasks.ts')
+          await releaseDownloads(db, m.id)
+        }
         if (!tool) window.lab.events.push(m)
         if (tool !== 'producer') await window.lab.show()
       })

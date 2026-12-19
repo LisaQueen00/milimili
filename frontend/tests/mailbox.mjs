@@ -14,7 +14,6 @@ const profile = await mkdtemp(join(tmpdir(), 'milimili-m64-'))
 const server = await createServer({
   configFile: false, envFile: false, logLevel: 'silent',
   define: {
-    'import.meta.env.VITE_AUTH_MODE': JSON.stringify('bearer'),
     'import.meta.env.VITE_API_BASE_URL': JSON.stringify(input.base),
   },
   server: { host: '127.0.0.1', port: Number(input.port), strictPort: true, hmr: false },
