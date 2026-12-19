@@ -32,7 +32,7 @@ export async function clearConversationHistory(
     ],
     async () => {
       await db.pendingUpdates.where('conversation_id').equals(conversationId).delete()
-      await db.transferTasks.where('conversation').equals(conversationId).delete()
+      await db.transferTasks.where('conversation').equals(conversationId).and(t=>!!t.message).delete()
       await db.resourceReferences.where('conversation').equals(conversationId).delete()
       await db.surfaceDrafts.where('conversation_id').equals(conversationId).delete()
       await db.messages
@@ -43,6 +43,7 @@ export async function clearConversationHistory(
       await db.outgoing
         .where('payload.conversation_id')
         .equals(conversationId)
+        .and(item=>!item.payload.resource_ids)
         .delete()
 
       await db.deliveries
@@ -123,11 +124,11 @@ export async function clearAllHistory(
     ],
     async () => {
       await db.pendingUpdates.clear()
-      await db.transferTasks.clear()
+      await db.transferTasks.filter(t=>!!t.message).delete()
       await db.resourceReferences.clear()
       await db.surfaceDrafts.clear()
       await db.messages.clear()
-      await db.outgoing.clear()
+      await db.outgoing.filter(item=>!item.payload.resource_ids).delete()
       await db.deliveries.clear()
       await savePreference(db, 'unread', {})
     },

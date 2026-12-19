@@ -1,3 +1,6 @@
+import { chooseAvatar, updateAvatar } from '../../lib/api/avatar'
+import { socketProtocol } from '../../lib/crypto/compression'
+import { Camera, Trash2 } from 'lucide-react'
 import { AttachmentStorage } from './AttachmentStorage'
 import { LocalStorageSettings } from './LocalStorageSettings'
 import { DeviceSessions } from './DeviceSessions'
@@ -38,6 +41,7 @@ const controls = [
   ['节省流量', '使用移动网络时减少下载'],
 ]
 export function Settings({
+  rooms,
   index,
   flags,
   toggle,
@@ -46,6 +50,7 @@ export function Settings({
   user,
   onLogout,
 }: {
+  rooms: {id:string;displayName:string}[]
   index: number
   flags: boolean[]
   toggle: (i: number) => void
@@ -54,6 +59,23 @@ export function Settings({
   user: AuthUser
   onLogout: () => Promise<void>
 }) {
+  const [changing,setChanging]=useState(false)
+  const [photoStatus,setPhotoStatus]=useState('')
+  async function change(action:'choose'|'delete'){
+    if(changing || (action==='delete'&&!window.confirm('删除当前头像？')))return
+    setChanging(true)
+    setPhotoStatus('')
+    try{
+      if(action==='choose'){
+        if(await chooseAvatar(user.id))setPhotoStatus('头像已更新')
+      }else{
+        await updateAvatar(user.id)
+        setPhotoStatus('头像已删除')
+      }
+    }
+    catch(e){setPhotoStatus(e instanceof Error && /[\u4e00-\u9fff]/.test(e.message)?e.message:'头像更新失败，请检查图片和网络')}
+    finally{setChanging(false)}
+  }
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
@@ -95,6 +117,13 @@ export function Settings({
             <p className="mt-2 text-muted">
               @{user.username}
             </p>
+            {socketProtocol===4&&<fieldset disabled={changing} className="mt-2 flex flex-wrap items-center gap-3 text-sm text-accent">
+              <button type="button" className="flex items-center gap-1" onClick={()=>void change('choose')}>
+                <Camera size={16}/>更换头像
+              </button>
+              <button type="button" title="删除头像" onClick={()=>void change('delete')}><Trash2 size={16}/></button>
+              <span role="status">{changing?'处理中…':photoStatus}</span>
+            </fieldset>}
           </div>
         </div>
       )}
@@ -152,7 +181,7 @@ export function Settings({
       {index === 4 && (
         <>
           <AttachmentStorage />
-          <LocalStorageSettings userId={user.id} />
+          <LocalStorageSettings rooms={rooms} userId={user.id} />
           <h2 className="font-semibold text-accent">
             网络与下载
           </h2>

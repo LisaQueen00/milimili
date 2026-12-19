@@ -16,10 +16,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(
+export async function apiResponse(
   path: string,
   options: RequestInit = {},
-): Promise<T> {
+): Promise<Response> {
   const headers = new Headers(options.headers)
 
   if (options.body && !headers.has('Content-Type')) {
@@ -50,6 +50,11 @@ export async function apiRequest<T>(
     })
     : await fetch(url, requestOptions)
 
+  return response
+}
+
+export async function apiRequest<T>(path:string, options:RequestInit={}):Promise<T>{
+  const response=await apiResponse(path,options)
   const data = await response.json().catch(() => null)
 
   if (!response.ok) {

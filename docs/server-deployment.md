@@ -234,3 +234,7 @@ SELECT count(*), sum(octet_length(outbox)) FROM message_acceptances WHERE outbox
 | 密钥校验失败 | 检查绝对路径、运行用户、目录 `700`、普通文件 `600` 和原密钥备份。禁止用新密钥替换 |
 | `Mailbox recovery` 持续出现 | 检查 NATS 容器、Token、磁盘和 Stream 参数。已有 Stream 配置不匹配时 Backend 不会自动覆盖，先恢复匹配配置 |
 | 已接受但未送达 | 检查设备在线状态、有效成员资格及分发积压。消费、取消或到期可释放信箱容量，元数据另按保留期清理 |
+
+## 头像与 A2UI 媒体上线
+
+沿用已启用的 RESOURCE_ROOT 和 Protocol 4，无新增迁移或配置。部署更新后的服务端，确认资源进程能在私有根目录创建 avatars，并将此目录纳入持久化卷、备份和权限检查。禁止将资源目录直接映射为静态站点。反向代理须允许 /resources/avatars 下的 GET、PUT、DELETE、条件请求及至少 147456 字节的上传。头像明文长期保留，不计入临时文件配额，需预留磁盘空间。升级 macOS、Windows 客户端后再启用发送方的 A2UI 媒体组件。

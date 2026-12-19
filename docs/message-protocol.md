@@ -73,3 +73,7 @@ Envelope 3 的 AES-GCM 明文依次是算法字节 `0x01`、原文长度（无�
 - 所有操作共用原消息开始的 30 天期限，生产方可通过公共更新的 `closed: true` 提前结束。到期或关闭后保留本地历史和最后快照，停止交互。投递账本沿用现有清理周期，默认 37 天。
 
 完整加密前正文及规范化快照各限 30 KiB，动作和单 Surface 草稿各限 8 KiB。待补齐操作每条消息最多 32 条、每个本地库最多 256 条，满额时不确认无法保存的事件。密文含标签最多 32 KiB，Socket.IO 请求和 Stream 单消息上限均为 64 KiB。沿用原 Outbox 与信箱容量背压。
+
+## A2UI 文件引用
+
+启用 Protocol 4 后，message.create 的 Envelope 4 可携带 type 为 a2ui 的 Content 1，正文同时包含非空 content、ui 及 attachments，外层 resource_ids 按[资源协议](resource-protocol.md)逐项绑定。普通无附件消息继续使用已有版本。message.update 仍不能附带新资源。客户端在增量更新或完整快照生成后检查每个媒体组件的 resourceId，拒绝超出根消息集合的引用。新文件需要创建新的根消息。旧客户端可能拒绝新的 A2UI 媒体正文，发布前请先升级接收端。

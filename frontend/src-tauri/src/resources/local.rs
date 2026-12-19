@@ -324,3 +324,56 @@ fn delayed_bind_cannot_replace_new_login() {
     );
     assert!(s.check(&nonce).is_err());
 }
+
+fn avatar_bytes(path: &Path) -> Result<Vec<u8>> {
+    const MAX: u64 = 5 * 1024 * 1024;
+    if !store::safe(path)? || !path.is_file() {
+        return Err("selection");
+    }
+    let file = File::open(path).map_err(|_| DISK)?;
+    if file.metadata().map_err(|_| DISK)?.len() > MAX {
+        return Err("size");
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX + 1).read_to_end(&mut bytes).map_err(|_| DISK)?;
+    if bytes.len() as u64 > MAX {
+        return Err("size");
+    }
+    if !(bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes.starts_with(&[255, 216, 255])
+        || (bytes.starts_with(b"RIFF") && bytes.get(8..12)==Some(b"WEBP"))) {
+        return Err("format");
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn pick_avatar(app: tauri::AppHandle, context: String) -> Result<tauri::ipc::Response> {
+    lock(&app)?.check(&context)?;
+    #[cfg(any(target_os="macos",windows))]
+    {
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .add_filter("图片", &["png","jpg","jpeg","webp"])
+            .pick_file().await else {
+                return Ok(tauri::ipc::Response::new(Vec::<u8>::new()));
+            };
+        lock(&app)?.check(&context)?;
+        let bytes = blocking(move || avatar_bytes(file.path())).await?;
+        lock(&app)?.check(&context)?;
+        Ok(tauri::ipc::Response::new(bytes))
+    }
+    #[cfg(not(any(target_os="macos",windows)))]
+    Err("selection")
+}
+
+#[test]
+fn avatar_selection_bounds() {
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("test.png");
+    fs::write(&path,b"<svg/>").unwrap();
+    assert_eq!(avatar_bytes(&path),Err("format"));
+    fs::write(&path,b"\x89PNG\r\n\x1a\n").unwrap();
+    assert_eq!(avatar_bytes(&path).unwrap().len(),8);
+    File::create(&path).unwrap().set_len(5*1024*1024+1).unwrap();
+    assert_eq!(avatar_bytes(&path),Err("size"));
+}

@@ -1,3 +1,4 @@
+import type { MediaKind } from '../../lib/a2ui/media'
 import { Media, Preview } from './Media'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {isTauri} from '@tauri-apps/api/core'
@@ -99,7 +100,7 @@ export function useFiles(account:string,conversation:string){
     const upload=t.direction==='upload'
     const labels={draft:'已导入',messageAck:'等待下载',queued:upload?'等待上传':'等待下载',
       moving:upload?'上传中':'下载中',ready:'已上传',publishing:'等待发布',ack:'已保存，确认中',
-      paused:'已暂停',failed:t.error==='missing'?'本地文件缺失':'传输失败',done:'已保存',expired:'文件不可用或已过期',cancelled:'已取消'}
+      paused:'已暂停',failed:t.error==='cleared'?'已清理':t.error==='missing'?'本地文件缺失':'传输失败',done:'已保存',expired:'文件不可用或已过期',cancelled:'已取消'}
     const Icon=/\.(png|jpe?g|webp|gif)$/i.test(t.file.name)?FileImage:FileText
     const act=(action:'resume'|'pause'|'cancel')=>void (db && changeTask(db,account,t,action).catch(report))
     const controls=!!t.message || !t.batch || t.id===t.batch
@@ -117,13 +118,30 @@ export function useFiles(account:string,conversation:string){
       {t.state==='draft'?<button title="移除附件" onClick={()=>remove([t.id])}><X size={16}/></button>:
         t.state==='done'?<button onClick={()=>void (db&&saveAs(db,account,t).catch(report))}>另存为</button>:
         controls && <div className="flex gap-2 text-xs">
-          {retry?<button onClick={()=>act('resume')}>{t.state==='paused'?'继续':t.state==='cancelled'||t.error==='missing'?'下载':'重试'}</button>:
+          {retry?<button onClick={()=>act('resume')}>{t.state==='paused'?'继续':t.state==='cancelled'||t.error==='missing'||t.error==='cleared'?'下载':'重试'}</button>:
             moving&&<button onClick={()=>act('pause')}>暂停</button>}
           {(moving||retry)&&t.state!=='cancelled'&&<button onClick={()=>act('cancel')}>取消</button>}
         </div>}
     </div>
   }
+  function component(m:MessageView,kind:MediaKind,id:string){
+    const record=m.record
+    if(!db || !record?.resource_ids?.includes(id) || record.conversation_id!==conversation)return '附件不可用'
+    const row=tasks.find(t=>t.remote===id && t.message===record.id)
+    if(!row)return '附件不可用'
+    if(kind==='FileAttachment'||row.state!=='done')return card(row)
+    return <div className="min-w-0 max-w-96">
+      <Media key={id} db={db} task={row} kind={kind} fallback={card(row)}
+        open={kind==='Image'?()=>setPreview({items:[row],index:0}):undefined}>
+        <div className="flex gap-2 text-xs">
+          <span className="min-w-0 flex-1 truncate">{row.file.name}</span>
+          <button onClick={()=>void saveAs(db,account,row).catch(report)}>另存为</button>
+        </div>
+      </Media>
+    </div>
+  }
   function cards(m:MessageView){
+    if(m.record?.type==='a2ui' && !m.record.ui?.degraded)return null
     const rows=m.record?.resource_ids?.map(id=>tasks.find(t=>t.remote===id)) ??
       tasks.filter(t=>t.batch===m.clientMessageId && !t.message)
     const items=rows.filter((t):t is Transfer=>!!t && t.state==='done' && imageFile(t))
@@ -155,5 +173,5 @@ export function useFiles(account:string,conversation:string){
     {drafts.length>1&&<button className="text-xs text-muted" onClick={()=>remove(drafts.map(t=>t.id))}>清空附件</button>}
     {drafts.map(card)}
   </div>
-  return {enabled:enabled&&!!db,busy,has:!!drafts.length,pick,paste,send,tray,cards,pending}
+  return {enabled:enabled&&!!db,busy,has:!!drafts.length,pick,paste,send,tray,cards,component,pending}
 }

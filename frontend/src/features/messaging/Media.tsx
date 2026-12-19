@@ -58,8 +58,8 @@ async function picture(url: string, mime: string, size: number, signal: AbortSig
   }
 }
 
-type Props = { db: MilimiliDatabase; task: Transfer; children?: ReactNode; fallback: ReactNode; full?: boolean; open?: () => void }
-export function Media({db,task,full,open,fallback,children}: Props) {
+type Props = { kind?: "Image"|"Video"|"AudioPlayer"; db: MilimiliDatabase; task: Transfer; children?: ReactNode; fallback: ReactNode; full?: boolean; open?: () => void }
+export function Media({db,task,full,open,fallback,children,kind}: Props) {
   const el = useRef<HTMLDivElement>(null)
   const [source,setSource] = useState<{url:string; mime:string}>()
   const [failed,setFailed] = useState(false)
@@ -87,6 +87,7 @@ export function Media({db,task,full,open,fallback,children}: Props) {
       if (!row || row.state !== state || signal.aborted) return
       const {id:key,mime} = await authorize(db,row,fileContext())
       handle = key
+      if(kind && !mime.startsWith(({Image:'image/',Video:'video/',AudioPlayer:'audio/'})[kind]))throw Error('format')
       if (signal.aborted) return release()
       let url = convertFileSrc(key,'milimedia')
       if (mime.startsWith('image/')) {
@@ -105,7 +106,7 @@ export function Media({db,task,full,open,fallback,children}: Props) {
     let timer = 0
     start()
     return ()=>{controller.abort();window.clearTimeout(timer);release();setSource(undefined)}
-  },[db,id,state,file.size,visible,full])
+  },[db,id,state,file.size,visible,full,kind])
   const draft = state === 'draft'
   const error = ()=>setFailed(true)
   return <div ref={el} className={full?'flex h-full w-full items-center justify-center':draft?'shrink-0':'min-w-0'}>

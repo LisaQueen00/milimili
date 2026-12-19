@@ -1,3 +1,5 @@
+import { BoundMedia } from './BoundMedia'
+import { mediaNames } from './media'
 import { Plot, Formula, Dialog } from './widgets'
 import { diagramHeight } from './layout'
 import { icon } from './Icon'
@@ -22,7 +24,11 @@ const table = z.object({
 }).strict()
 const block = z.object({ text: z.string().max(8192) }).strict()
 
+const resource = z.object({resourceId:z.string().uuid()}).strict()
+
 export const extensions = [
+  ...mediaNames.map(name=>implement({name,schema:resource},({props})=>
+    <BoundMedia kind={name} id={props.resourceId}/>)),
   icon,
   implement(TextApi, ({ props }) => props.text
     ? <span className={props.variant === 'caption' ? 'mail-caption' : undefined}>{props.text}</span> : null),

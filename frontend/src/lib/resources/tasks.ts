@@ -63,8 +63,8 @@ async function reconcile(db: DB, account: string) {
     const { hashes, staged } = await native<{ hashes: string[]; staged: string[] }>(account, { action: 'inventory' })
     for (const hash of new Set([...hashes, ...await db.localResources.toCollection().primaryKeys()])) {
       if (await db.transferTasks.where('file.sha256').equals(hash)
-        .filter(t => !['done','cancelled','expired'].includes(t.state)).count()) continue
-      if (!await db.resourceReferences.where('sha256').equals(hash).count()) {
+        .filter(t => !['done','cancelled','expired'].includes(t.state) && t.error!=='cleared').count()) continue
+      if (!await db.resourceReferences.where('sha256').equals(hash).and(r=>!r.cleared).count()) {
         await native(account, { action: 'remove', hash })
         await db.localResources.delete(hash)
       } else if (!hashes.includes(hash)) {
@@ -256,11 +256,14 @@ export function startTransfers(db: DB, account: string) {
 }
 
 export async function changeTask(db: DB, account: string, task: Transfer, action: 'pause'|'resume'|'cancel') {
-  if(task.message && task.error==='missing' && task.sealed && action==='resume'){
+  if(task.message && task.remote && (task.error==='missing'||task.error==='cleared') && action==='resume'){
+    await db.resourceReferences.update(task.remote,{cleared:false})
+  }
+  if(task.message && (task.error==='missing'||task.error==='cleared') && task.sealed && action==='resume'){
     await db.transferTasks.update(task.id,{direction:'download',state:'queued',batch:undefined,members:undefined,error:undefined,progress:0,retryAt:0,attempts:0})
     return
   }
-  if(task.message && task.error==='missing' && !task.sealed){
+  if(task.message && (task.error==='missing'||task.error==='cleared') && !task.sealed){
     await db.transferTasks.update(task.id,{state:'expired'})
     return
   }

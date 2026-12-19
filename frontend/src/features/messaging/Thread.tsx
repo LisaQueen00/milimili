@@ -1,3 +1,4 @@
+import { MediaContext } from '../../lib/a2ui/media'
 import {useFiles} from './useFiles'
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -299,6 +300,7 @@ export function Thread({
                     {formatMessageDate(message.createdAt)}
                   </div>
                 )}
+              <MediaContext.Provider value={(kind,id)=>files.component(message,kind,id)}>
               <MessageBubble
                 message={message}
                 highlightQuery={keyword}
@@ -312,6 +314,7 @@ export function Thread({
                 }
                 retry={() => retry(message.clientMessageId)}
               >{files.cards(message)}</MessageBubble>
+              </MediaContext.Provider>
               </Fragment>
             ))}
           </div>

@@ -1,3 +1,4 @@
+import { checkMedia } from '../a2ui/media'
 import type { Route } from '../../types/content'
 import { apiRequest } from '../api/client'
 import { getServerUrl } from '../config/server'
@@ -90,9 +91,13 @@ function params(key: ChatKey, iv: Uint8Array<ArrayBuffer>, cid: string, mid: str
 export async function encrypt(account: string, payload: SendMessagePayload, attachments?: Attachment[]): Promise<Envelope> {
   const key = keyFor(account)
   if (attachments || payload.resource_ids) {
-    if (!resourceLimits(account) || !key.limits || payload.type !== 'text' || (payload.operation ?? 'message.create') !== 'message.create'
+    if (!resourceLimits(account) || !key.limits || (payload.type !== 'text' && payload.type !== 'a2ui') || (payload.operation ?? 'message.create') !== 'message.create'
       || payload.target_message_id || payload.revision || payload.closed || payload.source_action_id ||
       validate(attachments, payload.resource_ids).length > key.limits.max_resources_per_message) throw Error('Invalid attachment')
+  }
+  if(payload.type==='a2ui' && payload.ui && !payload.target_message_id){
+    const {normalize}=await import('../a2ui/runtime')
+    checkMedia(normalize(payload.ui),payload.resource_ids)
   }
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const body = encoder.encode(JSON.stringify({
@@ -146,8 +151,15 @@ export async function decrypt(account: string, event: EncryptedEvent): Promise<M
       body.operation !== (event.operation ?? 'message.create'))) return invalid
   const message = { ...metadata, content: body.content, reliable: true }
   if (envelope.protocol_version === 4) {
-    if (body.operation !== 'message.create' || body.type !== 'text' || event.target_message_id ||
+    if (body.operation !== 'message.create' || !['text','a2ui'].includes(body.type) || event.target_message_id ||
       event.source_action_id || event.revision || event.closed) return invalid
+    if(body.type==='a2ui'){
+      const {normalize}=await import('../a2ui/runtime')
+      try{
+        const attachments=validate(body.attachments,event.resource_ids)
+        return {...message,type:'a2ui',attachments,ui:checkMedia(normalize(body.ui),event.resource_ids)}
+      }catch{return invalid}
+    }
     try {
       return { ...message, type: 'text', attachments: validate(body.attachments, event.resource_ids) }
     } catch { return invalid }
@@ -168,7 +180,7 @@ export async function decrypt(account: string, event: EncryptedEvent): Promise<M
   }
   if (!body.ui || typeof body.ui !== 'object') return invalid
   try {
-    return { ...message, type: 'a2ui', ui: normalize(body.ui) }
+    return { ...message, type: 'a2ui', ui: checkMedia(normalize(body.ui)) }
   } catch {
     return { ...message, type: 'a2ui', ui: { version: 'unsupported', messages: [], degraded: true } }
   }

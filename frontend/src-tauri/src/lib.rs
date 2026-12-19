@@ -47,6 +47,7 @@ pub fn run() {
             resources::media::media_access,
             resources::media::media_release,
             resources::location::attachment_storage,
+            resources::local::pick_avatar,
             resources::local::paste_image,
             resources::local::revoke_files,
             resources::resource_step,

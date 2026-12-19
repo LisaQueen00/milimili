@@ -16,7 +16,7 @@ from app.db.session import get_db
 from app.messaging.mailbox.cleanup import valid_route
 from app.messaging.service import authenticated, Rejected
 from app.models import FileDelivery, Resource, Session, Target
-from app.resources import storage
+from app.resources import avatars, storage
 from app.resources.lifecycle import now
 from app.routers.messaging import reader
 
@@ -221,3 +221,34 @@ async def content(rid: UUID, request: Request, db: DB, identity: Identity):
     except BaseException:
         obj.close()
         raise
+
+
+@router.put("/avatars/me", status_code=204)
+async def put_avatar(request: Request, identity: Identity):
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "Expected RGBA pixels")
+    pixels = bytearray()
+    async for part in request.stream():
+        if len(pixels) + len(part) > avatars.LENGTH:
+            raise HTTPException(413, "Avatar too large")
+        pixels.extend(part)
+    if len(pixels) != avatars.LENGTH:
+        raise HTTPException(422, "Invalid avatar size")
+    await run_in_threadpool(avatars.replace, identity.user_id, bytes(pixels))
+
+
+@router.delete("/avatars/me", status_code=204)
+async def delete_avatar(identity: Identity):
+    await run_in_threadpool(avatars.replace, identity.user_id, None)
+
+
+@router.get("/avatars/{user_id}")
+async def get_avatar(user_id: UUID, request: Request, identity: Identity):
+    data = await run_in_threadpool(avatars.read, user_id)
+    if data is None:
+        return Response(status_code=204)
+    headers = {"ETag": avatars.version(data), "Cache-Control": "private, no-cache",
+               "X-Content-Type-Options": "nosniff"}
+    if request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    return Response(data, media_type="image/png", headers=headers)

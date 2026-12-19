@@ -43,6 +43,7 @@ export type Transfer = {
   publicationFailed?: boolean
 }
 export type Reference = {
+  cleared?: boolean
   id: string
   message: string
   conversation: string

@@ -1,3 +1,5 @@
+import { useEffect,useState } from 'react'
+import { watchAvatar } from '../lib/api/avatar'
 const colors = [
   '#bcd9fa',
   '#ffdbbd',
@@ -26,6 +28,10 @@ export function Avatar({
   userId: string
   size?: number
 }) {
+  const [photo,setPhoto]=useState<{id:string;url?:string}>()
+  useEffect(()=>watchAvatar(userId,url=>setPhoto({id:userId,url})),[userId])
+  if(photo?.id===userId && photo.url)return <img src={photo.url} alt="" width={size} height={size}
+    style={{width:size,height:size}} className="shrink-0 rounded-full object-cover" onError={()=>setPhoto(undefined)}/>
   const id = avatarIndex(userId)
   const hair =
     id === 4 ? '#978988' : ['#373141', '#693d30', '#303743', '#54312b'][id % 4]
