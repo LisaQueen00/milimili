@@ -90,6 +90,8 @@ export function AuthGate({ children }: AuthGateProps) {
                 if (err instanceof ApiError && err.status === 401) {
                     await invalidateSession()
                     if (!cancelled) setState({ status: 'anonymous' })
+                } else if (err instanceof ApiError && err.status === 400) {
+                    setState({ status: 'error', reason: err.message })
                 } else if (err instanceof CredentialStorageError) {
                     setState({ status: 'error', reason: '无法读取系统凭据，请检查访问权限' })
                 } else {

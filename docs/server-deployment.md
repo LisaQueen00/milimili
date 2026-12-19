@@ -145,7 +145,7 @@ uv run --locked --no-dev uvicorn main:socket_app --host 127.0.0.1 --port 8000 --
 
 ## 版本升级
 
-**Bearer Session。** HTTP 使用 `Authorization: Bearer`，Socket.IO 使用 `auth.token`。旧 Cookie 不再用于认证，显式请求 `auth_mode: "cookie"` 会被拒绝。保留历史设备、设备代次和信箱，不需要为认证切换迁移数据库。客户端类型、安装 UUID 和令牌均不能证明应用来自官方。
+**客户端认证** 所有业务 HTTP 请求及 Socket.IO 握手都需提供[单次签名证明](client-auth.md)。
 
 **M6.4 → M6.5。** 迁移 [6a5400000001](../backend/migrations/versions/6a5400000001_message_operations.py) 从 `6a4600000001` 扩展投递账本和索引。沿用现有服务及环境变量。提前按[客户端构建](client-build.md)准备配套的 Windows 和 macOS 客户端，安排同一维护窗口切换。
 
@@ -238,3 +238,11 @@ SELECT count(*), sum(octet_length(outbox)) FROM message_acceptances WHERE outbox
 ## 头像与 A2UI 媒体上线
 
 沿用已启用的 RESOURCE_ROOT 和 Protocol 4，无新增迁移或配置。部署更新后的服务端，确认资源进程能在私有根目录创建 avatars，并将此目录纳入持久化卷、备份和权限检查。禁止将资源目录直接映射为静态站点。反向代理须允许 /resources/avatars 下的 GET、PUT、DELETE、条件请求及至少 147456 字节的上传。头像明文长期保留，不计入临时文件配额，需预留磁盘空间。升级 macOS、Windows 客户端后再启用发送方的 A2UI 媒体组件。
+
+## M6.5 直接升级至 M6.7
+
+1. 在维护窗口停止旧 Backend 与管理工具，保留 PostgreSQL、NATS JetStream 数据卷及其正常运行配置。备份数据库、消息队列、原聊天密钥文件及配置。不要重新生成聊天密钥或清空信箱。
+2. 按本文文件资源章节准备空的私有持久化目录及容量，设置 RESOURCE_ROOT 以启用 Protocol 4。核对反向代理透传 Authorization、X-Client-Proof、Range、原始路径与查询，允许 POST /auth/challenge。预留逐请求一次挑战的流量，关闭认证内容日志。
+3. 在 backend 执行 `uv sync --locked` 和 `uv run --locked alembic upgrade head`，确认依次应用 6a6600000001 和 6a6700000001。后者增加 sessions.client_key 和 client_challenges。无需重新初始化用户、角色或消息数据。新依赖 cryptography 由锁文件安装。
+4. 启动新 Backend，检查数据库版本、资源根目录和原 JetStream 积压。同步更新管理员脚本和两种桌面客户端。旧客户端无法继续使用 Bearer，旧会话缺少公钥，须使用原账号密码重新登录。保留原安装标识及本地历史，以便符合投递条件的设备继续补收。
+5. 检查重启恢复、跨设备发送及补收、附件上传下载、撤销和管理员操作。出现异常应停止流量并保留现场。旧版本无法强制验签，禁止直接切回旧代码并沿用有效会话。恢复备份前核对新增消息与撤销记录，避免恢复旧授权。

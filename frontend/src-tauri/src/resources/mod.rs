@@ -34,7 +34,7 @@ pub struct Step {
     selection: Option<String>,
 }
 
-fn client(server: &str) -> Result<Client> {
+pub(crate) fn client(server: &str) -> Result<Client> {
     let url = tauri::Url::parse(server).map_err(|_| BAD)?;
     if url.origin().ascii_serialization() != server
         || !(url.scheme() == "https"
@@ -50,7 +50,7 @@ fn client(server: &str) -> Result<Client> {
 }
 
 async fn response(req: reqwest::RequestBuilder) -> Result<Response> {
-    let r = req.send().await.map_err(|_| "network")?;
+    let r = crate::proof::send(req).await?;
     match r.status().as_u16() {
         200..=299 => Ok(r),
         401 | 403 => Err("auth"),

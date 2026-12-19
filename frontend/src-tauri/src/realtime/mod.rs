@@ -84,10 +84,11 @@ pub async fn realtime_connect(
         let _ = previous.disconnect().await;
     }
 
-    let mut builder = ClientBuilder::new(server_url)
+    let auth = crate::proof::socket(&server_url, &token, protocol).await?;
+    let mut builder = ClientBuilder::new(server_url.clone())
         .namespace("/")
         .transport_type(TransportType::Websocket)
-        .auth(json!({ "token": token, "protocol_version": protocol }))
+        .auth(auth)
         .reconnect(true)
         .reconnect_on_disconnect(false)
         .reconnect_delay(1000, 5000);
@@ -96,11 +97,19 @@ pub async fn realtime_connect(
 
     builder = builder.on_reconnect(move || {
         let app = reconnect_app.clone();
+        let server = server_url.clone();
+        let token = token.clone();
 
         async move {
             emit_event(&app, connection_id, "reconnect_attempt", Value::Null);
 
-            ReconnectSettings::new()
+            let mut settings = ReconnectSettings::new();
+            settings.auth(
+                crate::proof::socket(&server, &token, protocol)
+                    .await
+                    .unwrap_or(Value::Null),
+            );
+            settings
         }
         .boxed()
     });

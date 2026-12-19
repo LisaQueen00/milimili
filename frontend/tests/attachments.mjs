@@ -17,6 +17,7 @@ try{
   const {createRoot,createElement:h}=await import('/tests/render.mjs')
   const {setSessionToken}=await import('/src/lib/auth/session.ts')
   await setSessionToken('synthetic')
+  window.__TAURI_INTERNALS__={invoke:async cmd=>{if(cmd==='client_proof')return 'synthetic-proof';throw Error(cmd)}}
   const {prepareKey}=await import('/src/lib/crypto/envelope.ts')
   await prepareKey('alice',new AbortController().signal)
   const {Thread}=await import('/src/features/messaging/Thread.tsx')

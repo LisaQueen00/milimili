@@ -66,7 +66,7 @@ async def disable_user(
         .with_for_update()
     )
 
-    if user is None:
+    if user is None or user.status == "deleted":
         raise UserNotFoundError("User not found")
 
     if user.role == "super_admin":
@@ -106,7 +106,7 @@ async def reset_member_password(
         .with_for_update()
     )
 
-    if user is None:
+    if user is None or user.status == "deleted":
         raise UserNotFoundError("User not found")
 
     if user.role != "member":
@@ -146,7 +146,7 @@ async def enable_user(
         .with_for_update()
     )
 
-    if user is None:
+    if user is None or user.status == "deleted":
         raise UserNotFoundError("User not found")
 
     if user.role == "super_admin":
@@ -183,7 +183,7 @@ async def assign_user_role(
         .with_for_update()
     )
 
-    if user is None:
+    if user is None or user.status == "deleted":
         raise UserNotFoundError("User not found")
 
     if user.role == "super_admin":

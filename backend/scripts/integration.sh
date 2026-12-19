@@ -26,6 +26,7 @@ cleanup() {
     docker volume rm "${COMPOSE_PROJECT_NAME}_$volume"
   done
   if [[ -f "$CHAT_KEY_FILE" ]]; then unlink "$CHAT_KEY_FILE"; fi
+  if [[ -d "$private_dir/files" ]]; then find "$private_dir/files" -depth -delete; fi
   rmdir "$private_dir"
 }
 trap cleanup EXIT
@@ -70,6 +71,11 @@ async def check():
 asyncio.run(check())
 CHECK
 uv run --locked python -m scripts.init_chat_key
+if [[ "${1:-}" == client-auth ]]; then
+  mkdir -m 700 "$private_dir/files"
+  RESOURCE_ROOT="$(realpath "$private_dir/files")" uv run --locked --group dev python -m tests.test_client_auth
+  exit
+fi
 if [[ "${1:-}" == resource-client ]]; then
   RESOURCE_CHUNK_BYTES=65536 RESOURCE_MAX_BYTES=4194304 M66_CLIENT=1 uv run --locked --group dev python -m tests.test_resources
   exit

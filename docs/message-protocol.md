@@ -77,3 +77,7 @@ Envelope 3 的 AES-GCM 明文依次是算法字节 `0x01`、原文长度（无�
 ## A2UI 文件引用
 
 启用 Protocol 4 后，message.create 的 Envelope 4 可携带 type 为 a2ui 的 Content 1，正文同时包含非空 content、ui 及 attachments，外层 resource_ids 按[资源协议](resource-protocol.md)逐项绑定。普通无附件消息继续使用已有版本。message.update 仍不能附带新资源。客户端在增量更新或完整快照生成后检查每个媒体组件的 resourceId，拒绝超出根消息集合的引用。新文件需要创建新的根消息。旧客户端可能拒绝新的 A2UI 媒体正文，发布前请先升级接收端。
+
+## 连接身份
+
+握手和所有业务 HTTP 调用遵循[客户端认证](client-auth.md)。证明独立于聊天信封及幂等键。每次重连重新取挑战，已撤销的设备代次不得恢复投递。

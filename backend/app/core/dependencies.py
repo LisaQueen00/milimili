@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_proof import consume
 from app.core.credentials import get_session_token
 from app.db.session import get_db
 from app.models.session import Session
@@ -11,7 +12,6 @@ from app.models.user import User
 from app.services.device_service import touch_device
 from app.services.permission_service import get_effective_permissions
 from app.services.session_service import (
-    get_session_by_token,
     touch_session_activity,
 )
 
@@ -30,14 +30,7 @@ async def get_authenticated_session(
             detail="Not authenticated",
         )
 
-    login_session = await get_session_by_token(db, token)
-
-    if login_session is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-        )
-
+    login_session = await consume(db, token, request.headers.get("X-Client-Proof"), request=request)
     user = await db.get(User, login_session.user_id)
 
     if user is None or user.status != "active":
@@ -49,7 +42,7 @@ async def get_authenticated_session(
     if login_session.management:
         if (
             request.method != "POST"
-            or request.scope["route"].path != "/users"
+            or request.scope["route"].path not in {"/users", "/auth/logout"}
             or not request.headers.get("authorization")
         ):
             raise HTTPException(403, "Restricted session")

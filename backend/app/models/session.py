@@ -28,6 +28,8 @@ class Session(Base):
     device_generation: Mapped[int | None]
     management: Mapped[bool] = mapped_column(default=False, server_default="false")
 
+    client_key: Mapped[bytes | None] = mapped_column(LargeBinary(32))
+
     token_hash: Mapped[bytes] = mapped_column(
         LargeBinary(32),
         unique=True,
@@ -70,3 +72,10 @@ class Session(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+class ClientChallenge(Base):
+    __tablename__ = "client_challenges"
+
+    nonce: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
