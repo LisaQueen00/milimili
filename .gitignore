@@ -1,4 +1,6 @@
 # Environment variables and secrets
+/milimili-brand-v1.0.zip
+/milimili-brand-v1.0/
 .env
 .env.*
 !.env.example
@@ -20,3 +22,38 @@ Pods/
 DerivedData/
 *.xcarchive/
 *.ipa
+
+# Local credentials, signing material and deployment overrides
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.private.json
+.cloudflared/
+secrets/
+/infrastructure/tunnel.json
+/infrastructure/compose.override.y*ml
+/infrastructure/*.local.*
+/backend/*.local.*
+xcuserdata/
+
+# Runtime data, logs and backups
+backups/
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+*.log
+*.log.[0-9]*
+/backend/resources/
+/backend/*.sql
+
+# Keep intentional public fixtures and configuration examples visible
+!*.example
+!*.sample
+!**/tests/fixtures/**/*.pem
+!**/tests/fixtures/**/*.sqlite
