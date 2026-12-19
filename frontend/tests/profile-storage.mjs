@@ -12,6 +12,7 @@ try{
   const id=crypto.randomUUID()
   const ok=(value,name)=>{if(!value)throw Error(name)}
   await setSessionToken('test')
+  window.__TAURI_INTERNALS__={invoke:async cmd=>{if(cmd==='client_proof')return 'synthetic-proof';throw Error(cmd)}}
   const original=window.fetch
   const {apiResponse}=await import('/src/lib/api/client.ts')
   let photo
@@ -47,6 +48,7 @@ try{
   const pngBytes=new Uint8Array(await png.arrayBuffer())
   let sent=false
   window.__TAURI_INTERNALS__={invoke:async(cmd,args,options)=>{
+    if(cmd==='client_proof')return 'synthetic-proof'
     if(cmd==='plugin:http|fetch'){
       const cfg=JSON.parse(decodeURIComponent(options.headers['client-config']))
       ok(cfg.headers.some(([name,value])=>name.toLowerCase()==='authorization'&&value==='Bearer test'),'auth')
@@ -74,6 +76,7 @@ try{
   let count=0
   window.isTauri=true
   window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
+    if(cmd==='client_proof')return 'synthetic-proof'
     if(cmd==='resource_step'&&args.step.action==='bind')return 'test-context'
     if(cmd==='pick_avatar'){
       ok(args.context==='test-context','context')

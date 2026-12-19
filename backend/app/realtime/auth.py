@@ -4,7 +4,8 @@ from uuid import UUID
 from app.db.session import AsyncSessionLocal
 from app.models.user import User
 from app.models.session import Session
-from app.services.session_service import get_session_by_token
+from app.core.client_proof import consume
+from fastapi import HTTPException
 
 from datetime import datetime, timezone
 
@@ -18,10 +19,10 @@ async def authenticate_connection(
         return None
 
     async with AsyncSessionLocal() as db:
-        login_session = await get_session_by_token(
-            db,
-            token,
-        )
+        try:
+            login_session = await consume(db, token, auth.get("proof"), protocol=auth.get("protocol_version"))
+        except HTTPException:
+            return None
 
         if login_session is None or login_session.management:
             return None

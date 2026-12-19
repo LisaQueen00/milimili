@@ -14,7 +14,7 @@ from app.messaging.models import Confirmation, Send
 from app.messaging.receipts import confirm
 from app.messaging.service import accept, authenticated, Rejected
 from app.models import Acceptance
-from app.realtime.auth import authenticate_connection
+from app.realtime.auth import authenticate_connection, validate_connection_session
 from app.realtime.consumer import connections
 from app.realtime.delivery import deliver_to_user
 
@@ -39,6 +39,8 @@ async def connect(sid, environ, auth):
     version = auth.get("protocol_version")
     if type(version) is not int or version != SOCKET_PROTOCOL:
         raise socketio.exceptions.ConnectionRefusedError("protocol_upgrade_required")
+    if not auth.get("proof"):
+        raise socketio.exceptions.ConnectionRefusedError("client_upgrade_required")
     identity = await authenticate_connection(environ, auth)
     if identity is None:
         return False
@@ -53,6 +55,9 @@ async def connect(sid, environ, auth):
         return False
     await sio.save_session(sid, dict(user_id=str(uid), session_id=str(session_id), box=box))
     await sio.enter_room(sid, f"user:{uid}")
+    if not await validate_connection_session(uid, session_id):
+        await sio.leave_room(sid, f"user:{uid}")
+        return False
     connections.online[box][sid] = session_id
     connections.wake.set()
 

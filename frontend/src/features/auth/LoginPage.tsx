@@ -34,8 +34,10 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
       onSuccess(user)
     } catch (err) {
-      if (err instanceof CredentialStorageError) {
+      if (err === 'keyring' || err instanceof CredentialStorageError) {
         setError('无法保存安全凭证，请检查系统凭证存储权限')
+      } else if (err instanceof ApiError && err.detail === 'client_upgrade_required') {
+        setError('请升级至支持客户端认证的版本')
       } else if (err instanceof ApiError && err.status === 401) {
         setError('用户名或密码不正确')
       } else if (err instanceof ApiError && err.status === 429) {

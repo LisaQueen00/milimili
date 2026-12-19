@@ -268,3 +268,23 @@ async def assign_user_role_endpoint(
         role=user.role,
         status=user.status,
     )
+
+@router.delete("/{user_id}", status_code=204)
+async def delete_account(
+    user_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    operator: Annotated[User, Depends(require_permission("user:disable"))],
+):
+    if operator.role != "super_admin":
+        raise HTTPException(403, "Access denied")
+    try:
+        user = await disable_user(db, user_id)
+    except UserNotFoundError:
+        raise HTTPException(404, "User not found") from None
+    except ProtectedAccountError:
+        raise HTTPException(403, "Protected account") from None
+    user.status = "deleted"
+    user.username = "!" + uuid.uuid4().hex[:31]
+    user.display_name = "已删除用户"
+    await db.commit()
+    await disconnect_invalid_sessions(user_id)

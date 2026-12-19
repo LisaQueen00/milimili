@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core'
+import { getServerUrl } from '../config/server'
 import { apiRequest } from './client'
 import {
   setSessionToken,
@@ -31,6 +33,7 @@ export async function login(
     body: JSON.stringify({
       ...data,
       ...getClientDevice(),
+      client_key: await invoke<string>('client_public_key',{server:getServerUrl()}),
       installation_id: await installationId(),
       auth_mode: 'bearer',
     }),

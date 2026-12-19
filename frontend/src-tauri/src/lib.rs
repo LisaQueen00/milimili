@@ -1,4 +1,5 @@
 mod credentials;
+mod proof;
 mod realtime;
 mod resources;
 
@@ -47,6 +48,8 @@ pub fn run() {
             resources::media::media_access,
             resources::media::media_release,
             resources::location::attachment_storage,
+            proof::client_public_key,
+            proof::client_proof,
             resources::local::pick_avatar,
             resources::local::paste_image,
             resources::local::revoke_files,

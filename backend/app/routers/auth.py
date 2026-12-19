@@ -1,3 +1,8 @@
+import re
+from app.core.client_proof import issue
+from app.realtime.sessions import disconnect_invalid_sessions
+from sqlalchemy import update
+from app.models.device import Device
 from app.services.permission_service import get_effective_permissions
 from app.services.device_service import revoke
 from typing import Annotated, Literal
@@ -12,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.services.auth_service import authenticate_user
-from app.services.session_service import create_session, get_session_by_token
+from app.services.session_service import create_session
 from app.models.user import User
 from app.models.session import Session
 from datetime import datetime, timezone
@@ -35,6 +40,7 @@ global_login_limiter = SlidingWindowRateLimiter(
 )
 
 class LoginRequest(BaseModel):
+    client_key: str | None = None
     installation_id: UUID | None = None
     management: bool = False
     username: str = Field(min_length=1, max_length=32)
@@ -80,6 +86,11 @@ async def login(
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if not data.client_key:
+        raise HTTPException(400, "client_upgrade_required")
+    if not re.fullmatch(r"[0-9a-f]{64}", data.client_key):
+        raise HTTPException(400, "invalid_client_key")
+
     # 统一大小写，避免同一用户名绕过计数
     rate_limit_key = data.username.casefold()
 
@@ -143,7 +154,7 @@ async def login(
     elif not data.installation_id or data.installation_id.version != 4:
         raise HTTPException(400, "client_upgrade_required")
 
-    token, _ = await create_session(
+    token, created = await create_session(
         installation_id=data.installation_id,
         management=data.management,
         db=db,
@@ -153,7 +164,15 @@ async def login(
         user_agent=request.headers.get("user-agent", "")[:512] or None,
     )
 
+    created.client_key = bytes.fromhex(data.client_key)
+    if created.device_id:
+        await db.execute(update(Session).where(
+            Session.device_id == created.device_id, Session.id != created.id,
+            Session.revoked_at.is_(None), Session.client_key.is_distinct_from(created.client_key),
+        ).values(revoked_at=datetime.now(timezone.utc)))
     await db.commit()
+    if created.device_id:
+        await disconnect_invalid_sessions(locked_user.id)
 
     response.headers["Cache-Control"] = "no-store"
 
@@ -178,19 +197,19 @@ async def get_current_user(
     )
 
 
+@router.post("/challenge")
+async def challenge(response: Response, db: Annotated[AsyncSession, Depends(get_db)],
+                    token: Annotated[str | None, Depends(get_session_token)]):
+    response.headers["Cache-Control"] = "no-store"
+    return await issue(db, token)
+
+
 @router.post("/logout")
 async def logout(
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
-    token: Annotated[
-        str | None,
-        Depends(get_session_token),
-    ],
+    login_session: Annotated[Session, Depends(get_authenticated_session)],
 ):
-    if token is None:
-        raise HTTPException(401, "Not authenticated")
-    login_session = await get_session_by_token(db, token)
-
     if login_session is not None:
         user_id = login_session.user_id
         session_id = login_session.id
@@ -268,17 +287,20 @@ async def revoke_session(
             detail="Session not found",
         )
 
-    target_user_id = target_session.user_id
-    target_session_id = target_session.id
-
-    if target_session.revoked_at is None:
-        await revoke(db, target_session)
-        await db.commit()
-
-    await disconnect_revoked_session(
-        target_user_id,
-        target_session_id,
-    )
+    if target_session.management or not target_session.device_id:
+        raise HTTPException(404, "Device not found")
+    await db.scalar(select(User.id).where(User.id == current_session.user_id).with_for_update())
+    now = datetime.now(timezone.utc)
+    await db.execute(update(Device).where(
+        Device.id == target_session.device_id, Device.generation == target_session.device_generation
+    ).values(disabled_at=now))
+    await db.execute(update(Session).where(
+        Session.device_id == target_session.device_id,
+        Session.device_generation == target_session.device_generation,
+        Session.revoked_at.is_(None)
+    ).values(revoked_at=now))
+    await db.commit()
+    await disconnect_invalid_sessions(current_session.user_id)
 
     response.headers["Cache-Control"] = "no-store"
 

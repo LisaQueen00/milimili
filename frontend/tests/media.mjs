@@ -14,6 +14,7 @@ try{
   const {setSessionToken}=await import('/src/lib/auth/session.ts')
   const {prepareKey}=await import('/src/lib/crypto/envelope.ts')
   await setSessionToken('test')
+  window.__TAURI_INTERNALS__={invoke:async cmd=>{if(cmd==='client_proof')return 'synthetic-proof';throw Error(cmd)}}
   const original=window.fetch
   window.fetch=(url,opts)=>String(url).includes('chat-key')?Promise.resolve(Response.json({
     key:btoa('a'.repeat(32)),key_id:'test',user_id:'alice',socket_protocol:4,
@@ -45,6 +46,7 @@ try{
     resourceReferences:{get:id=>({id,sha256:id,message:'m'})},messages:{get:()=>({resource_ids:rows.map(r=>r.id)})}}
   window.isTauri=true
   window.__TAURI_INTERNALS__={convertFileSrc:id=>urls[id],invoke:async(cmd,args)=>{
+    if(cmd==='client_proof')return 'synthetic-proof'
     if(cmd==='resource_step'&&args.step.action==='bind')return 'context'
     if(cmd==='media_access')return {id:args.hash,mime:blobs[args.hash].type}
     if(cmd==='resource_step')throw Error('test')

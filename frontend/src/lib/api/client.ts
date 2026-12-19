@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
 import { getServerUrl } from '../config/server'
@@ -27,9 +27,25 @@ export async function apiResponse(
   }
 
   const token = getSessionToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-
-  const url = `${getServerUrl()}${path}`
+  const server=getServerUrl()
+  const url = server+path
+  if(token && path!=='/auth/login'){
+    const target=new URL(url)
+    if(target.origin!==server)throw Error('无效的服务端地址')
+    const bytes=await new Request(url,options).arrayBuffer()
+    const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+    const hash=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')
+    const proof=await invoke<string>('client_proof',{
+      server,token,method:(options.method??'GET').toUpperCase(),target:target.pathname+target.search,hash
+    }).catch(reason=>{
+      if(reason==='auth'||reason==='client_key_missing')throw new ApiError(401,'客户端授权失效，请重新登录')
+      if(reason==='client_upgrade_required')throw new ApiError(400,'请升级服务端至 M6.7')
+      throw new Error('客户端认证失败，请检查网络与系统凭据')
+    })
+    if(token!==getSessionToken()||server!==getServerUrl())throw Error('登录状态已改变')
+    headers.set('Authorization','Bearer '+token)
+    headers.set('X-Client-Proof',proof)
+  }
 
   const requestOptions: RequestInit = {
     ...options,

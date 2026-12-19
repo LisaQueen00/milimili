@@ -1,3 +1,6 @@
+import hashlib
+import json
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import asyncio
 import os
 from getpass import getpass
@@ -30,17 +33,19 @@ async def main():
         print("Password must contain at least 12 characters.")
         return
 
+    signing_key = Ed25519PrivateKey.generate()
     async with aiohttp.ClientSession(
         cookie_jar=aiohttp.DummyCookieJar(),
     ) as client:
 
         async with client.post(
-            f"{BASE_URL}/auth/login",
+            f"{BASE_URL}/auth/login", allow_redirects=False,
             json={
                 "username": admin_username,
                 "password": admin_password,
                 "auth_mode": "bearer",
                 "management": True,
+                "client_key": signing_key.public_key().public_bytes_raw().hex(),
             },
         ) as response:
             if response.status != 200:
@@ -50,20 +55,22 @@ async def main():
             data = await response.json()
             token = data["token"]
 
-        headers = {
-            "Authorization": f"Bearer {token}",
-        }
+        async def signed(path, body=b""):
+            headers = {"Authorization": f"Bearer {token}"}
+            async with client.post(BASE_URL+"/auth/challenge", headers=headers,
+                                   allow_redirects=False) as challenge:
+                challenge.raise_for_status()
+                nonce = (await challenge.json())["challenge"]
+            value = "\n".join(("milimili-client-v1", nonce, hashlib.sha256(token.encode()).hexdigest(),
+                               "POST", path, "", hashlib.sha256(body).hexdigest()))
+            headers["X-Client-Proof"] = nonce + "." + signing_key.sign(value.encode()).hex()
+            headers["Content-Type"] = "application/json"
+            return headers
 
         try:
-            async with client.post(
-                f"{BASE_URL}/users",
-                headers=headers,
-                json={
-                    "username": username,
-                    "display_name": display_name,
-                    "password": password,
-                },
-            ) as response:
+            body = json.dumps(dict(username=username, display_name=display_name, password=password)).encode()
+            async with client.post(BASE_URL+"/users", headers=await signed("/users", body),
+                                   data=body, allow_redirects=False) as response:
 
                 if response.status != 201:
                     print(
@@ -80,7 +87,7 @@ async def main():
         finally:
             async with client.post(
                 f"{BASE_URL}/auth/logout",
-                headers=headers,
+                headers=await signed("/auth/logout"), allow_redirects=False,
             ) as response:
                 if response.status != 200:
                     print("Warning: administrator session logout failed.")
