@@ -4,7 +4,7 @@
 
 ## 部署前检查
 
-先完成[服务端首次部署](server-deployment.md#首次部署)及前台验证，再停止前台 Backend，保留两个容器运行。以下命令从实际运行目录执行。每个实例都需要独立的目录、虚拟环境、日志、LaunchDaemon Label 和 plist 文件。
+先完成[服务端首次部署](deployment.md#首次部署)及前台验证，再停止前台 Backend，保留两个容器运行。以下命令从实际运行目录执行。每个实例都需要独立的目录、虚拟环境、日志、LaunchDaemon Label 和 plist 文件。
 
 | 示例 | Compose 项目 | PostgreSQL / NATS / Backend 端口 | 密钥目录 |
 | --- | --- | --- | --- |
@@ -96,7 +96,7 @@ sudo launchctl print system/local.milimili.server
 curl -fsS http://127.0.0.1:8080/
 ```
 
-确认 `state = running` 且进程没有反复退出。继续完成[业务冒烟测试](server-deployment.md#6-验证服务)。
+确认 `state = running` 且进程没有反复退出。继续完成[业务冒烟测试](deployment.md#6-验证服务)。
 
 ## 服务管理
 
@@ -115,9 +115,9 @@ curl -fsS http://127.0.0.1:8080/
 
 ## 升级常驻实例
 
-1. 记录当前版本、运行目录、Label 和卷名，检查[数据库预备份](server-deployment.md#备份与恢复)。通知停写后执行上表的停止并卸载命令，确认服务已卸载，端口不再监听。
-2. 完成停写后的最终备份。已有信箱时协调保存 PostgreSQL、JetStream 和原密钥。维护期间避免重启主机，以免系统再次加载 plist。
-3. 按[版本升级](server-deployment.md#版本升级)更新实际运行目录，核对原 Compose 项目和依赖服务。切回运行用户，在 `backend/` 同步锁定依赖并迁移数据库。M6.5 升级至 M6.7 沿用原密钥，确认 plist 指向更新后的虚拟环境。不要并行启动前台 Backend。
+1. 记录当前版本、运行目录、Label 和卷名，检查[数据库预备份](operations.md#备份与恢复)。通知停写后执行上表的停止并卸载命令，确认服务已卸载，端口不再监听。
+2. 完成停写后的最终备份。已有信箱时协调保存 PostgreSQL、JetStream、原密钥及已启用的资源目录。维护期间避免重启主机，以免系统再次加载 plist。
+3. 按[版本升级](operations.md#版本升级)更新实际运行目录，核对原 Compose 项目和依赖服务。切回运行用户，在 `backend/` 同步锁定依赖并迁移数据库。升级时沿用原密钥，确认 plist 指向更新后的虚拟环境。不要并行启动前台 Backend。
 4. 确认虚拟环境路径、密钥权限和日志目录仍有效，重新加载 LaunchDaemon。检查状态、日志及原有积压的补收，完成双向通信和回执测试后恢复写入。
 
 ## 主机重启与故障定位

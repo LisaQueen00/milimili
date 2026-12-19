@@ -1,17 +1,17 @@
 # milimili 客户端设计系统
 
-本文保留 V0.3 原型的视觉设计基准，原型示例不代表当前功能清单。产品行为见[客户端设计](client-design.md)。本文记录当前使用的视觉规则及组件实例，未定义的尺寸和状态不作为新增要求。
+本文定义桌面客户端的视觉与交互约定。操作流程见[客户端使用](../guides/client-usage.md)。
 
 ## 视觉原则
 
 - 通过浅色表面的差异、分组留白和文字层级区分区域。列表保持紧凑，资料与设置使用有限宽度的分组表面。
 - 导航、列表选中项使用主题浅色填充。主操作使用主色及配对前景色。键盘焦点与持续选中状态分开表达。
 - 聊天区域横向铺满，限制单条气泡宽度，左右位置与底色共同区分收发方向。卡通头像和湖景插画保留自身配色。
-- 五套浅色主题共享组件结构、排版和尺寸。布局与状态主要使用 Tailwind CSS v4 工具类，基础焦点、对话框和滚动条规则见 [base.css](../frontend/src/styles/base.css)。
+- 五套浅色主题共享组件结构、排版和尺寸。布局与状态主要使用 Tailwind CSS v4 工具类，基础焦点、对话框和滚动条规则见 [base.css](../../frontend/src/styles/base.css)。
 
 ## 主题与基础色
 
-[themes.ts](../frontend/src/styles/themes.ts) 维护名称、标识和偏好读写。[tokens.css](../frontend/src/styles/tokens.css) 在 `:root` 提供默认清透蓝，通过 `data-theme` 覆盖基础色，使用 `@theme inline` 映射到 Tailwind 语义工具类。下表为验收代码中的实际 sRGB 色值。
+[themes.ts](../../frontend/src/styles/themes.ts) 维护名称、标识和偏好读写。[tokens.css](../../frontend/src/styles/tokens.css) 在 `:root` 提供默认清透蓝，通过 `data-theme` 覆盖基础色，使用 `@theme inline` 映射到 Tailwind 语义工具类。下表为主题的 sRGB 色值。
 
 | CSS 变量 | 清透蓝 `blue` | 樱雾粉 `pink` | 鸢尾紫 `iris` | 蓝紫花雾 `mist` | 蜜桃奶油 `peach` |
 | --- | --- | --- | --- | --- | --- |
@@ -65,7 +65,7 @@
 
 ## 公共组件与交互
 
-实现集中在 [components/ui/index.tsx](../frontend/src/components/ui/index.tsx)。图标按钮显式指定尺寸，带文字的操作交给内容决定宽度。普通字符串标签单行显示，空间不足时截断。自定义复合内容自行处理最小宽度和换行。
+实现集中在 [components/ui/index.tsx](../../frontend/src/components/ui/index.tsx)。图标按钮显式指定尺寸，带文字的操作交给内容决定宽度。普通字符串标签单行显示，空间不足时截断。自定义复合内容自行处理最小宽度和换行。
 
 | 组件 | 使用方式及当前尺寸 |
 | --- | --- |
@@ -96,15 +96,8 @@
 - 桌面消息流水平留白及输入区外边距取 `clamp(24px, 2.4vw, 52px)`，气泡最大宽度取 `min(72%, 700px)`。移动端消息流水平留白 12px，气泡最大宽度 82%。输入文本区随内容增高，在 9rem 上限内隐藏多余滚动控件，超出后内部滚动。
 - 桌面支持 WebKit 滚动条伪元素时，宽高 6px，滑块使用 35% `muted` 混合透明色，悬停滑块时提高到 70%。其他浏览器采用 `scrollbar-width: thin` 与 `scrollbar-color`，悬停滚动区域时增强。移动端保留浏览器滚动条行为。
 
-## 资产复用建议
+## 组件复用
 
-以下分类说明原型资产的来源。正式交互以 `frontend/src/features` 和 `frontend/src/components` 为准。
+从 [UI 基础组件](../../frontend/src/components/ui/) 复用按钮、输入框和对话框。布局使用主题语义变量。消息流、输入框自适应及搜索定位见 [Thread](../../frontend/src/features/messaging/Thread.tsx)，分栏和响应式导航见[应用入口](../../frontend/src/app/MilimiliApp.tsx)。
 
-| 分类 | 资产与处理建议 |
-| --- | --- |
-| 可直接复用 | `src/styles/tokens.css`、`themes.ts`、`components/ui/index.tsx`。沿用 Tailwind 导入、语义颜色和主题作用域，保留配套的焦点、SVG 与滚动条规则 |
-| 可复用的界面和交互 | `PrototypeApp.tsx` 的分栏与响应式切换，`Thread.tsx` 的消息流、输入框自适应和匹配导航，`SearchResults.tsx` 的高亮，`Contacts.tsx` 的选择器及资料布局，`Settings.tsx` 的主题预览。迁移时将视图交互与模拟数据来源分开 |
-| 可选择使用的静态资产 | `Avatar.tsx` 的卡通 SVG 表现可沿用，人物编号和群头像映射依赖样例。`Lake.tsx` 是对话示例插画。归档保留 `src/assets/`、`public/` 和模板样式，不将未使用的 Vite 模板资源视作产品标识 |
-| 原型专属 | `mock/data.ts`、硬编码签名与设备、本地会话数组、私聊 ID 等于成员编号的约定、数组下标定位、时间戳建群和自动问候、模拟双勾及开关。保留作对照样例，不作为正式业务规则 |
-
-建议先复用主题、基础组件和布局，以归档原型对照视觉结果。随后迁移页面与交互，保留按会话隔离的草稿语义，使用正式数据提供的稳定标识替代样例编号和数组下标。此建议不规定接口、存储或同步协议。
+用稳定的会话与消息标识关联焦点、滚动位置及草稿。切换主题、窗口宽度或会话时，检查文字截断、键盘焦点、按钮对比度和滚动容器。
